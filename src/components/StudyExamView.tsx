@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { ExternalLink, CheckCircle2, Award, Loader2 } from 'lucide-react';
-import { IFRS_STANDARDS } from '@/lib/curriculum';
+import { IFRS_STANDARDS, JURISDICTION_NOTES } from '@/lib/curriculum';
 
 interface SectionAQuestion {
   id: string;
@@ -95,7 +95,7 @@ export function StudyExamView({ mode, completedTopics, onToggleTopic, onSubmitEx
           </div>
           <div className="flex gap-2">
             <a href="https://www.accaglobal.com/content/dam/acca/global/PDF-students/fia/studyguides/fa_ffa_s26_j27_syllabus_and_study_guide.pdf" target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700 hover:border-brand-500">
-              ACCA FA 2025–26 Syllabus <ExternalLink className="w-3.5 h-3.5" />
+              ACCA FA 2026–27 Syllabus <ExternalLink className="w-3.5 h-3.5" />
             </a>
             <a href="https://www.accaglobal.com/gb/en/student/practical-experience-per.html" target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700 hover:border-brand-500">
               ACCA PER (36 Mos) <ExternalLink className="w-3.5 h-3.5" />
@@ -140,6 +140,50 @@ export function StudyExamView({ mode, completedTopics, onToggleTopic, onSubmitEx
               </div>
             );
           })}
+        </div>
+
+        <div className="space-y-4">
+          <div>
+            <h3 className="text-sm font-bold text-slate-900">How IFRS lands in a real jurisdiction</h3>
+            <p className="text-xs text-slate-600 mt-1">
+              Context, not examinable material — the FA exam examines IFRS as issued by the IASB.
+            </p>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {JURISDICTION_NOTES.map(n => (
+              <div key={n.code} className="bg-white rounded-2xl border border-dashed border-slate-300 p-5 shadow-xs space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="px-2.5 py-0.5 rounded-md text-xs font-bold bg-slate-700 text-white">{n.code}</span>
+                  <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Context</span>
+                </div>
+                <div className="space-y-2">
+                  <h4 className="text-sm font-bold text-slate-900">{n.title}</h4>
+                  <p className="text-xs text-slate-600 leading-relaxed">{n.summary}</p>
+                  <dl className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 text-[11px]">
+                    {n.facts.map(f => (
+                      <div key={f.label} className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-800">
+                        <dt className="font-semibold text-slate-500">{f.label}</dt>
+                        <dd className="mt-0.5">{f.value}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                  <div className="p-2.5 rounded-xl bg-amber-50/70 border border-amber-200/80 text-[11px] text-amber-950">
+                    <strong>Caveat:</strong> {n.caveat}
+                  </div>
+                </div>
+                <div className="pt-2 border-t border-slate-100 flex flex-wrap gap-3 text-xs">
+                  <a href={n.url} target="_blank" rel="noopener noreferrer" className="font-semibold text-brand-700 hover:underline inline-flex items-center gap-1">
+                    Source <ExternalLink className="w-3 h-3" />
+                  </a>
+                  {n.extraUrl && (
+                    <a href={n.extraUrl} target="_blank" rel="noopener noreferrer" className="font-semibold text-sky-700 hover:underline inline-flex items-center gap-1">
+                      {n.extraLabel} <ExternalLink className="w-3 h-3" />
+                    </a>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       </div>
     );

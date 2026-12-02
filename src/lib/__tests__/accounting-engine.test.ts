@@ -15,6 +15,7 @@ import {
   type OpenDocCandidate
 } from '../accounting-engine';
 import { MULTI_COMPANY_SCENARIOS, type ScenarioSeed } from '../scenarios';
+import { JURISDICTION_NOTES } from '../curriculum';
 import { INTERNSHIP_MISSIONS } from '../internship-missions';
 import {
   ACCA_EXAM_SECTION_A,
@@ -713,4 +714,42 @@ test('Property: income tax posts into the IFRS 18 income tax category', () => {
     ),
     { numRuns: 50 }
   );
+});
+
+/* ------------------------------------------------------------------ *
+ * 11. Scope guards — jurisdiction context must not become a scenario
+ * ------------------------------------------------------------------ */
+
+test('Jurisdiction notes are labelled as non-examinable context', () => {
+  assert.ok(JURISDICTION_NOTES.length > 0, 'expected at least one jurisdiction note');
+
+  for (const note of JURISDICTION_NOTES) {
+    assert.ok(note.code && note.title && note.summary, `${note.code}: needs code, title and summary`);
+    assert.ok(note.facts.length >= 3, `${note.code}: needs at least three facts`);
+    assert.ok(/^https?:\/\//.test(note.url), `${note.code}: source must be a link`);
+    assert.ok(
+      /not acca fa examinable|context only|not examinable/i.test(note.caveat),
+      `${note.code}: the caveat must say plainly that this is not examinable material`
+    );
+  }
+
+  const nepal = JURISDICTION_NOTES.find(n => /nepal/i.test(n.code));
+  assert.ok(nepal, 'expected a Nepal note covering NFRS adoption');
+  assert.ok(
+    JURISDICTION_NOTES.filter(n => /nepal/i.test(n.code)).length === 2,
+    'expected both the NFRS and the tax-rate notes'
+  );
+});
+
+test('The seeded companies stay in USD and FY2025 — Nepal is context only', () => {
+  assert.equal(
+    MULTI_COMPANY_SCENARIOS.length,
+    3,
+    'Nepal is study-hub context, not a fourth scenario'
+  );
+
+  for (const scenario of MULTI_COMPANY_SCENARIOS) {
+    assert.equal(scenario.currency, 'USD', `${scenario.slug}: currency must stay USD`);
+    assert.equal(scenario.fiscalYearEnd, '2025-12-31', `${scenario.slug}: fiscal year must stay FY2025`);
+  }
 });

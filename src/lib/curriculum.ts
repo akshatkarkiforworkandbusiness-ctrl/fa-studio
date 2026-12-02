@@ -108,6 +108,68 @@ export const IFRS_STANDARDS: StandardRef[] = [
   }
 ];
 
+/**
+ * Jurisdiction context: how IFRS as issued by the IASB actually lands in a
+ * real reporting jurisdiction.
+ *
+ * This is deliberately kept separate from IFRS_STANDARDS. ACCA FA examines
+ * IFRS as issued by the IASB; a converged national standard is not the same
+ * thing, and a student who conflates the two will answer exam questions
+ * wrongly. Nothing here is examinable — it exists so that "IFRS" in this app
+ * is not mistaken for a single global rulebook.
+ */
+export interface JurisdictionNote {
+  code: string;
+  title: string;
+  summary: string;
+  facts: Array<{ label: string; value: string }>;
+  caveat: string;
+  url: string;
+  extraUrl?: string;
+  extraLabel?: string;
+}
+
+export const JURISDICTION_NOTES: JurisdictionNote[] = [
+  {
+    code: 'NFRS 2024 (Nepal)',
+    title: 'Nepal: converged, not adopted',
+    summary:
+      'Nepal does not apply IFRS as issued by the IASB. The Accounting Standards Board, Nepal issues Nepal Financial Reporting Standards (NFRS), developed in line with IFRS. NFRS 2024 replaced NFRS 2018 completely and is the framework for listed companies, banks and financial institutions, and other entities with public accountability or economic significance.',
+    facts: [
+      { label: 'Standard-setter', value: 'ASB Nepal, formed July 2002 under the Nepal Chartered Accountants Act 1997' },
+      { label: 'NFRS 2024 contents', value: '25 Nepal Accounting Standards, 16 NFRS, 15 IFRICs, 5 SICs, a Preface and the Conceptual Framework' },
+      { label: 'IFRS 9 modification', value: 'Banks may use a loss allowance based on the higher of NFRS 9 or the regulatory requirement' },
+      { label: 'SMEs', value: 'NFRS for SMEs voluntary from 17 July 2023, mandatory from 16 July 2024' },
+      { label: 'Converging now', value: 'NFRS 18 and NFRS 19, converged with IFRS 18 and IFRS 19' },
+      { label: 'Translation', value: 'Not translated into the local language' }
+    ],
+    caveat:
+      'Not ACCA FA examinable. The FA exam examines IFRS as issued by the IASB — NFRS is converged with it, not identical to it, and a difference in your jurisdiction is a difference you apply at work, not in the exam.',
+    url: 'https://www.ifrs.org/use-around-the-world/use-of-ifrs-standards-by-jurisdiction/view-jurisdiction/nepal/',
+    extraUrl: 'http://www.asbnepal.gov.np',
+    extraLabel: 'ASB Nepal'
+  },
+  {
+    code: 'Nepal tax rates 2083/84',
+    title: 'FY 2083/84: 17 July 2026 – 16 July 2027',
+    summary:
+      'Nepal runs its fiscal year on the Bikram Sambat calendar, from 1 Shrawan to the last day of Asar. The Finance Act 2083, authenticated on 14 July 2026, sets the rates below for FY 2083/84. Rates live in Schedule 1 of the Income Tax Act 2058 and are amended by each year\'s Finance Act, so a prior-year table is never safe to rely on.',
+    facts: [
+      { label: 'General companies', value: '25%' },
+      { label: 'Banks, insurers, telecom, tobacco, alcohol, petroleum', value: '30%' },
+      { label: 'Special (manufacturing) industries', value: '20%' },
+      { label: 'Non-resident permanent establishment', value: '5%' },
+      { label: 'VAT', value: '13%' },
+      { label: 'Governing law', value: 'Schedule 1, Income Tax Act 2058, as amended by Finance Act 2083' }
+    ],
+    caveat:
+      'Context only — this platform reports in USD and does not apply Nepali tax rates. Use it to see how a headline rate differs from an effective rate once sector concessions and export incentives are applied.',
+    url: 'https://www.pradhanlaw.com/file-upload/files/P&A%20Client%20Briefing%20-%20Income%20Tax%20Rates%202083-84%20(2026-27%20AD).pdf',
+    extraUrl: 'https://ird.gov.np/content/13608/income-tax-rate-for-the-entity-for/',
+    extraLabel: 'Nepal IRD'
+  }
+];
+
 //
 // The ACCA FA exam question bank (questions, marking key and worked
 // solutions) moved to ./exam-bank.ts so that answers are never bundled into
