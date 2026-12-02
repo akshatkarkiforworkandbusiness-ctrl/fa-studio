@@ -77,12 +77,12 @@ export const INTERNSHIP_MISSIONS: Record<string, CompanyInternshipMission> = {
         id: 'ret-2',
         order: 2,
         title: 'Issue Year-End Credit Sales Invoice with 20% Sales Tax',
-        workplaceTask: 'Record a final 30 Dec credit sale to a retail partner in Invoices & Bills (any net amount with 20% sales tax) so output tax hits Sales Tax Control (2110).',
+        workplaceTask: 'Record a final 30 Dec credit sale to a retail partner in Invoices & Bills (any net amount with 20% sales tax) so output tax hits Sales Tax Payable (2110).',
         accaChapter: 'Ch. 4 Sales Tax & Ch. 15 Revenue',
         ifrsRef: 'IFRS 15',
         targetTab: 'invoices',
         actionLabel: 'Go to Invoices & Bills',
-        modelAnswer: 'Dr Trade Receivables (1210) for Gross Total; Cr Retail Sales Revenue (4000) for Net; Cr Sales Tax Control (2110) for 20% Tax.',
+        modelAnswer: 'Dr Trade Receivables (1210) for Gross Total; Cr Retail Sales Revenue (4000) for Net; Cr Sales Tax Payable (2110) for 20% Tax.',
         examConnection: 'Under IFRS 15, revenue is ALWAYS recorded net of sales tax. Mixing up gross vs. net sales tax is one of the top traps in 2-mark OTQs.'
       },
       {

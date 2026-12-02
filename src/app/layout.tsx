@@ -13,7 +13,7 @@ export const metadata: Metadata = {
     template: '%s | FA Studio'
   },
   description:
-    'Xero-style multi-company cloud accounting sandbox and ACCA FA (2025–2026) self-study platform with bank feed auto-matching, invoicing, fixed asset register, and live IFRS 18 / IAS 1 statements.',
+    'Multi-company cloud accounting sandbox and ACCA FA (2026–27) self-study platform with bank feed auto-matching, invoicing, fixed asset register, and live IFRS 18 / IAS 1 statements.',
   applicationName: 'FA Studio',
   icons: {
     icon: '/brand/fa-studio-mark.svg'

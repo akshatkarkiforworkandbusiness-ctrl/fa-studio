@@ -64,7 +64,7 @@ export function InternshipMissionView({
           </span>
           <h2 className="text-2xl font-bold tracking-tight text-slate-900">{mission.roleTitle}</h2>
           <p className="text-sm text-slate-600 mt-1">
-            Complete the guided 6-step month-end close for <strong>{companyName}</strong>. Every workplace task maps directly to an ACCA FA (2025–2026) syllabus topic.
+            Complete the guided 6-step month-end close for <strong>{companyName}</strong>. Every workplace task maps directly to an ACCA FA (2026–27) syllabus topic.
           </p>
         </div>
 
@@ -155,7 +155,7 @@ export function InternshipMissionView({
             <p className="text-xs uppercase tracking-widest text-slate-500">This certifies that</p>
             <p className="text-2xl font-extrabold text-slate-900">{studentName}</p>
             <p className="text-sm text-slate-600 max-w-xl mx-auto">
-              has completed the <strong>{companyName}</strong> Year-End Close Virtual Internship ({completedCount}/{totalSteps} verified steps), applying double-entry bookkeeping and IFRS standards aligned with the ACCA Financial Accounting (2025–2026) syllabus.
+              has completed the <strong>{companyName}</strong> Year-End Close Virtual Internship ({completedCount}/{totalSteps} verified steps), applying double-entry bookkeeping and IFRS standards aligned with the ACCA Financial Accounting (2026–27) syllabus.
             </p>
           </div>
 

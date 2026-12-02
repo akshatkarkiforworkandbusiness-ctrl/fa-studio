@@ -82,11 +82,11 @@ export function StudyExamView({ mode, completedTopics, onToggleTopic, onSubmitEx
       <div className="space-y-6">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h2 className="text-2xl font-bold tracking-tight text-slate-900">IFRS Standards &amp; ACCA FA (2025–2026) Study Hub</h2>
+            <h2 className="text-2xl font-bold tracking-tight text-slate-900">IFRS Standards &amp; ACCA FA (2026–27) Study Hub</h2>
             <p className="text-sm text-slate-600 mt-1">Track your syllabus mastery and jump straight to official IFRS Foundation and ACCA Global documentation.</p>
           </div>
           <div className="flex gap-2">
-            <a href="https://www.accaglobal.com/content/dam/acca/global/PDF-students/fia/studyguides/FA%20FFA%20S25-A26%20syllabus%20and%20study%20guide%20-%20final.pdf" target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700 hover:border-brand-500">
+            <a href="https://www.accaglobal.com/content/dam/acca/global/PDF-students/fia/studyguides/fa_ffa_s26_j27_syllabus_and_study_guide.pdf" target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700 hover:border-brand-500">
               ACCA FA 2025–26 Syllabus <ExternalLink className="w-3.5 h-3.5" />
             </a>
             <a href="https://www.accaglobal.com/gb/en/student/practical-experience-per.html" target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700 hover:border-brand-500">

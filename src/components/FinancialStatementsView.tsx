@@ -13,10 +13,10 @@ export function FinancialStatementsView({ companyName, statements }: { companyNa
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <h2 className="text-2xl font-bold tracking-tight text-slate-900">Live Financial Statements &amp; Ratios</h2>
-          <p className="text-sm text-slate-600 mt-1">{companyName} — Toggle between classic IAS 1 and the upcoming IFRS 18 Operating / Investing / Financing presentation.</p>
+          <p className="text-sm text-slate-600 mt-1">{companyName} — Toggle between the legacy IAS 1 presentation and IFRS 18 Operating / Investing / Financing. The current FA syllabus examines IFRS 18, not IAS 1.</p>
         </div>
         <div className="inline-flex rounded-xl bg-slate-200/70 p-1">
-          <button type="button" onClick={() => setMode('ias1')} className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${mode === 'ias1' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'}`}>IAS 1 (ACCA FA)</button>
+          <button type="button" onClick={() => setMode('ias1')} className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${mode === 'ias1' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'}`}>IAS 1 (legacy)</button>
           <button type="button" onClick={() => setMode('ifrs18')} className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${mode === 'ifrs18' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'}`}>IFRS 18 (2027)</button>
         </div>
       </div>

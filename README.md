@@ -1,11 +1,11 @@
 # FA Studio — Financial Accounting Cloud Simulation & ACCA FA Prep
 
 A **Next.js (App Router) + TypeScript + Tailwind CSS + Prisma** application that pairs a
-multi-company double-entry accounting sandbox with an ACCA FA (2025–2026) IFRS reference hub
-and CBE exam simulator.
+multi-company double-entry accounting sandbox with an ACCA FA (September 2026 – June 2027)
+IFRS reference hub and CBE exam simulator.
 
-Inspired by [Xero](https://www.xero.com/za/educators/students/) cloud bookkeeping workflows and
-the [ACCA Study Hub](https://www.accaglobal.com/gb/en/student/your-study-options/studyhub.html).
+Modelled on modern cloud bookkeeping workflows and the
+[ACCA Study Hub](https://www.accaglobal.com/gb/en/student/your-study-options/studyhub.html).
 
 > **Routes:** `/` is the landing page · `/app` is the workspace.
 
@@ -15,7 +15,7 @@ the [ACCA Study Hub](https://www.accaglobal.com/gb/en/student/your-study-options
   IFRS 15 deferred revenue, IAS 38 software capitalisation) and Atlas Precision Manufacturing Co.
   (IAS 16 heavy plant, IAS 37 warranty provisions). Each has its own chart of accounts, bank feed,
   invoices and asset register.
-- **Xero-style bank feed auto-matching** — match incoming statement lines against open AR
+- **Bank feed auto-matching** — match incoming statement lines against open AR
   invoices / AP bills, plus one-click coding for bank fees, standing orders and interest.
 - **Invoicing (AR) & supplier bills (AP)** — automatic sales tax and double-entry posting.
 - **Fixed asset register (IAS 16 / IAS 38)** — cost, accumulated depreciation, NBV, straight-line
@@ -26,7 +26,7 @@ the [ACCA Study Hub](https://www.accaglobal.com/gb/en/student/your-study-options
   each tied to an ACCA chapter, with "back-on-track" journals that post the correct entry and
   explain the reasoning.
 - **ACCA FA study hub & CBE simulator** — grounded in the
-  [ACCA FA/FFA 2025–2026 syllabus](https://www.accaglobal.com/content/dam/acca/global/PDF-students/fia/studyguides/FA%20FFA%20S25-A26%20syllabus%20and%20study%20guide%20-%20final.pdf)
+  [ACCA FA/FFA September 2026 – June 2027 syllabus](https://www.accaglobal.com/content/dam/acca/global/PDF-students/fia/studyguides/fa_ffa_s26_j27_syllabus_and_study_guide.pdf)
   and official IFRS Foundation standards.
 
 ## Quick start

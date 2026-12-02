@@ -17,7 +17,7 @@ import { BrandLogo } from '@/components/BrandLogo';
 export const metadata: Metadata = {
   title: 'FA Studio — Learn Financial Accounting by Doing the Close',
   description:
-    'A multi-company accounting sandbox and ACCA FA (2025–2026) exam simulator. Post journals, reconcile a live bank feed, depreciate plant assets, and read IFRS 18 statements that update as you type.',
+    'A multi-company accounting sandbox and ACCA FA (2026–27) exam simulator. Post journals, reconcile a live bank feed, depreciate plant assets, and read IFRS 18 statements that update as you type.',
   keywords: [
     'ACCA FA',
     'financial accounting',
@@ -47,7 +47,7 @@ const FEATURES = [
     icon: RefreshCw,
     title: 'Bank feed auto-matching',
     body: 'Incoming statement lines are matched against open invoices and bills, with one-click coding for bank fees and standing orders. Mismatches are refused rather than silently accepted.',
-    detail: 'Xero-style reconciliation'
+    detail: 'Mismatches refused'
   },
   {
     icon: FileSpreadsheet,
@@ -216,7 +216,7 @@ export default function LandingPage() {
             <div>
               <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white border border-slate-200 text-xs font-semibold text-slate-600 shadow-xs">
                 <span className="w-1.5 h-1.5 rounded-full bg-brand-600" aria-hidden="true" />
-                ACCA FA (2025–2026) syllabus aligned
+                ACCA FA (2026–27) syllabus aligned
               </span>
 
               <h1 className="mt-5 text-4xl sm:text-5xl lg:text-[3.4rem] font-extrabold tracking-tight leading-[1.05]">

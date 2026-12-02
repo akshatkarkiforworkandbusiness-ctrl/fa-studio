@@ -83,7 +83,14 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
       }
     });
 
-    // Auto-post double-entry journal to General Ledger
+    // Auto-post double-entry journal to General Ledger.
+    //
+    // Output tax on a sales invoice is a liability owed to the taxing
+    // authority, so it credits Sales Tax Payable. Input tax on a supplier
+    // bill is NOT recoverable under US sales tax — unlike VAT — so it is
+    // capitalised into the expense instead of being debited back to the
+    // payable. Netting the two sides would be VAT mechanics, which do not
+    // apply to a USD ledger.
     const lines = type === 'INVOICE'
       ? [
           { accountCode: ACCT.RECEIVABLES, debit: totalAmount, credit: 0 },
@@ -91,8 +98,7 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
           ...(taxAmount > 0 ? [{ accountCode: ACCT.SALES_TAX, debit: 0, credit: taxAmount }] : [])
         ]
       : [
-          { accountCode, debit: netAmount, credit: 0 },
-          ...(taxAmount > 0 ? [{ accountCode: ACCT.SALES_TAX, debit: taxAmount, credit: 0 }] : []),
+          { accountCode, debit: totalAmount, credit: 0 },
           { accountCode: ACCT.PAYABLES, debit: 0, credit: totalAmount }
         ];
 

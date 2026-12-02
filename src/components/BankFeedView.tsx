@@ -34,7 +34,7 @@ export function BankFeedView({ bankTransactions, invoices, accounts, onReconcile
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-bold tracking-tight text-slate-900">Xero-Style Bank Feed Auto-Matching</h2>
+          <h2 className="text-2xl font-bold tracking-tight text-slate-900">Bank Feed Auto-Matching</h2>
           <p className="text-sm text-slate-600 mt-1">
             Review incoming bank statement lines, accept green auto-matched AR/AP documents, or code direct bank fees and interest directly to the General Ledger.
           </p>

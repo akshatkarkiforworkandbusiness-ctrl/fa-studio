@@ -18,7 +18,7 @@ export const ACCT = {
   INVENTORY: '1220',
   /** Trade Payables — credit side of a supplier bill. */
   PAYABLES: '2100',
-  /** Sales Tax Control — output/input tax clearing. */
+  /** Sales Tax Payable — output tax owed on sales (not a VAT clearing account). */
   SALES_TAX: '2110',
   /** Ordinary Share Capital. */
   SHARE_CAPITAL: '3000',

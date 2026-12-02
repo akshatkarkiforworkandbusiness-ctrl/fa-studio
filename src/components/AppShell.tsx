@@ -587,6 +587,13 @@ export function AppShell() {
             />
           )}
         </main>
+
+        <footer className="border-t border-slate-200 bg-white px-6 py-4">
+          <p className="text-[11px] leading-relaxed text-slate-500 max-w-4xl">
+            An independent study project. Not affiliated with, endorsed by, or connected to ACCA
+            or the IFRS Foundation. Standard references link to official sources.
+          </p>
+        </footer>
       </div>
 
       <AuthModal
