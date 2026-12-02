@@ -13,13 +13,21 @@ interface SectionAQuestion {
 
 interface SectionBTask {
   id: string;
+  task: 'CONSOLIDATION' | 'ACCOUNTS';
   label: string;
   marks: number;
+}
+
+interface SectionBGroup {
+  id: 'CONSOLIDATION' | 'ACCOUNTS';
+  title: string;
+  scenario: string;
 }
 
 interface ExamPaper {
   sectionA: SectionAQuestion[];
   sectionB: SectionBTask[];
+  sectionBGroups: SectionBGroup[];
   maxScore: number;
   passMark: number;
 }
@@ -155,12 +163,12 @@ export function StudyExamView({ mode, completedTopics, onToggleTopic, onSubmitEx
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h2 className="text-2xl font-bold tracking-tight text-slate-900">ACCA FA CBE Exam Simulator</h2>
-          <p className="text-sm text-slate-600 mt-1">Section A (10 × 2-mark OTQs) + Section B (15-mark Meridian Group Consolidation MTQ). Pass mark: 50%.</p>
+          <p className="text-sm text-slate-600 mt-1">Section A: 35 two-mark objective questions (70 marks). Section B: two 15-mark multi-task questions — consolidations and accounts preparation (30 marks). Two hours, pass mark 50%.</p>
         </div>
         <div className="flex items-center gap-2">
           <div className="inline-flex rounded-xl bg-slate-200/70 p-1">
-            <button type="button" onClick={() => setExamSec('A')} className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${examSec === 'A' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'}`}>Section A (20m)</button>
-            <button type="button" onClick={() => setExamSec('B')} className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${examSec === 'B' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'}`}>Section B MTQ (15m)</button>
+            <button type="button" onClick={() => setExamSec('A')} className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${examSec === 'A' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'}`}>Section A (70m)</button>
+            <button type="button" onClick={() => setExamSec('B')} className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${examSec === 'B' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'}`}>Section B MTQ (30m)</button>
           </div>
           <button
             type="button"
@@ -191,7 +199,7 @@ export function StudyExamView({ mode, completedTopics, onToggleTopic, onSubmitEx
             <Award className="w-6 h-6" />
             <div>
               <h3 className="text-sm font-bold">{result.passed ? 'PASS — ACCA FA Benchmark Achieved!' : 'Below 50% Pass Mark'}</h3>
-              <p className="text-xs">Total: {result.totalScore}/{result.maxScore} ({Math.round((result.totalScore / result.maxScore) * 100)}%) · Sec A: {result.sectionAScore}/20 · Sec B: {result.sectionBScore}/15</p>
+              <p className="text-xs">Total: {result.totalScore}/{result.maxScore} ({Math.round((result.totalScore / result.maxScore) * 100)}%) · Sec A: {result.sectionAScore}/70 · Sec B: {result.sectionBScore}/30</p>
             </div>
           </div>
           <button type="button" onClick={() => { setResult(null); setAnswersA({}); setAnswersB({}); }} className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-xs font-semibold text-slate-800">Retake</button>
@@ -231,34 +239,41 @@ export function StudyExamView({ mode, completedTopics, onToggleTopic, onSubmitEx
       )}
 
       {paper && examSec === 'B' && (
-        <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs space-y-4">
-          <h3 className="text-base font-bold text-slate-900">Meridian Group — Consolidated SOFP (15 Marks)</h3>
-          <p className="text-xs text-slate-600 bg-slate-50 p-4 rounded-xl border border-slate-200 leading-relaxed">
-            On 1 Jan 2025, Apex Co acquired 80% of Nova Co for $420,000. At acquisition, Nova Co had Share Capital $200,000, Retained Earnings $150,000, Land FV uplift $50,000, and NCI FV $95,000. During 2025, Nova earned $80,000 profit (Apex individual closing RE $310,000). Apex sold goods to Nova for $40,000 at 25% markup on cost (50% unsold at year-end). Year-end Receivables: Apex $90,000, Nova $60,000 (includes $15,000 intra-group).
-          </p>
-          <div className="space-y-3">
-            {paper.sectionB.map(t => {
-              const solution = solutionB.get(t.id);
-              return (
-                <div key={t.id} className="p-4 rounded-xl border border-slate-200 space-y-2">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    <label htmlFor={`mtq-${t.id}`} className="text-xs font-semibold text-slate-900">{t.label}</label>
-                    <input
-                      id={`mtq-${t.id}`}
-                      type="number"
-                      value={answersB[t.id] || ''}
-                      onChange={e => setAnswersB(p => ({ ...p, [t.id]: e.target.value }))}
-                      placeholder="Amount ($)"
-                      className="w-36 px-3 py-1.5 rounded-xl border border-slate-300 text-xs text-right tabular-nums"
-                    />
-                  </div>
-                  {result && solution && (
-                    <div className="text-xs text-slate-700"><strong>Expected ${solution.expected.toLocaleString()}:</strong> {solution.working}</div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
+        <div className="space-y-6">
+          {paper.sectionBGroups.map(group => {
+            const parts = paper.sectionB.filter(t => t.task === group.id);
+            return (
+            <div key={group.id} className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs space-y-4">
+              <h3 className="text-base font-bold text-slate-900">{group.title}</h3>
+              <p className="text-xs text-slate-600 bg-slate-50 p-4 rounded-xl border border-slate-200 leading-relaxed">
+                {group.scenario}
+              </p>
+              <div className="space-y-3">
+                {parts.map(t => {
+                  const solution = solutionB.get(t.id);
+                  return (
+                    <div key={t.id} className="p-4 rounded-xl border border-slate-200 space-y-2">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <label htmlFor={`mtq-${t.id}`} className="text-xs font-semibold text-slate-900">{t.label}</label>
+                        <input
+                          id={`mtq-${t.id}`}
+                          type="number"
+                          value={answersB[t.id] || ''}
+                          onChange={e => setAnswersB(p => ({ ...p, [t.id]: e.target.value }))}
+                          placeholder="Amount ($)"
+                          className="w-36 px-3 py-1.5 rounded-xl border border-slate-300 text-xs text-right tabular-nums"
+                        />
+                      </div>
+                      {result && solution && (
+                        <div className="text-xs text-slate-700"><strong>Expected ${solution.expected.toLocaleString()}:</strong> {solution.working}</div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+            );
+          })}
         </div>
       )}
     </div>

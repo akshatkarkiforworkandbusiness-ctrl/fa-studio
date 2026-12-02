@@ -76,7 +76,7 @@ const STEPS = [
   {
     n: '04',
     title: 'Prove it in the exam',
-    body: 'Sit the ACCA FA CBE mock — 10 objective questions plus a group consolidation task — graded server-side with worked solutions on submission.'
+    body: 'Sit the ACCA FA CBE mock — 35 objective questions plus two 15-mark multi-task questions — graded server-side with worked solutions on submission.'
   }
 ];
 
@@ -370,10 +370,10 @@ export default function LandingPage() {
                   Sit the ACCA FA mock, get worked solutions
                 </h2>
                 <p className="mt-4 text-slate-300 leading-relaxed">
-                  Ten two-mark objective questions plus a fifteen-mark group consolidation task,
-                  covering inventory, depreciation, accruals, intangibles, provisions, bank
-                  reconciliation, suspense accounts, events after the reporting period, cash flows
-                  and ratios.
+                  Thirty-five two-mark objective questions plus two fifteen-mark multi-task
+                  questions — one consolidations, one accounts preparation — covering inventory,
+                  depreciation, accruals, intangibles, provisions, bank reconciliation, suspense
+                  accounts, events after the reporting period, cash flows and ratios.
                 </p>
                 <ul className="mt-6 space-y-2.5 text-sm text-slate-300">
                   {[

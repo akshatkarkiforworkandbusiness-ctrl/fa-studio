@@ -15,6 +15,13 @@ import {
 } from '../accounting-engine';
 import { MULTI_COMPANY_SCENARIOS } from '../scenarios';
 import { INTERNSHIP_MISSIONS } from '../internship-missions';
+import {
+  ACCA_EXAM_SECTION_A,
+  ACCA_EXAM_SECTION_B,
+  EXAM_MAX_SCORE,
+  SECTION_B_GROUPS,
+  publicExamQuestions
+} from '../exam-bank';
 
 /* ------------------------------------------------------------------ *
  * These tests IMPORT the engine. Earlier versions parsed the source
@@ -415,4 +422,96 @@ test('All 3 missions define 6 ordered close steps with balanced Back-on-Track jo
       assert.ok(step.accaChapter.trim(), `${slug}/${step.id}: missing ACCA chapter`);
     }
   }
+});
+
+/* ------------------------------------------------------------------ *
+ * 9. Exam paper — must match the ACCA FA two-hour CBE described in
+ *    "Approach to examining the syllabus" (Sept 2026 – June 2027):
+ *    35 two-mark Section A OTQs + two 15-mark Section B multi-task
+ *    questions = 100 marks.
+ * ------------------------------------------------------------------ */
+
+test('Section A has 35 two-mark objective test questions', () => {
+  assert.equal(ACCA_EXAM_SECTION_A.length, 35, 'Study guide: Section A contains 35 two-mark OTQs');
+
+  const ids = new Set<string>();
+  for (const q of ACCA_EXAM_SECTION_A) {
+    assert.ok(!ids.has(q.id), `duplicate question id ${q.id}`);
+    ids.add(q.id);
+
+    assert.equal(q.options.length, 4, `${q.id}: needs exactly 4 options`);
+    assert.ok(
+      Number.isInteger(q.answer) && q.answer >= 0 && q.answer < q.options.length,
+      `${q.id}: answer index ${q.answer} is outside the option list`
+    );
+    assert.ok(q.q.trim().length > 20, `${q.id}: question text too short`);
+    assert.ok(q.topic.trim().length > 0, `${q.id}: missing topic`);
+    assert.ok(q.explanation.trim().length > 10, `${q.id}: missing worked solution`);
+  }
+});
+
+test('Section B is two 15-mark multi-task questions', () => {
+  assert.equal(SECTION_B_GROUPS.length, 2, 'Study guide: Section B contains two multi-task questions');
+
+  for (const group of SECTION_B_GROUPS) {
+    const parts = ACCA_EXAM_SECTION_B.filter(t => t.task === group.id);
+    assert.equal(parts.length, 5, `${group.id}: expected 5 sub-parts`);
+
+    const marks = parts.reduce((a, t) => a + t.marks, 0);
+    assert.equal(marks, 15, `${group.id}: sub-parts must total 15 marks, got ${marks}`);
+
+    assert.ok(group.title.trim().length > 0, `${group.id}: missing title`);
+    assert.ok(group.scenario.trim().length > 50, `${group.id}: missing scenario text`);
+
+    for (const t of parts) {
+      assert.ok(Number.isFinite(t.expected), `${t.id}: expected figure must be a number`);
+      assert.ok(t.label.trim().length > 0, `${t.id}: missing label`);
+      assert.ok(t.working.trim().length > 10, `${t.id}: missing worked solution`);
+    }
+  }
+
+  const ids = ACCA_EXAM_SECTION_B.map(t => t.id);
+  assert.equal(new Set(ids).size, ids.length, 'Section B part ids must be unique');
+});
+
+test('The paper totals 100 marks, matching the ACCA FA CBE', () => {
+  const sectionA = ACCA_EXAM_SECTION_A.length * 2;
+  const sectionB = ACCA_EXAM_SECTION_B.reduce((a, t) => a + t.marks, 0);
+
+  assert.equal(sectionA, 70, 'Section A must be 70 marks (35 × 2)');
+  assert.equal(sectionB, 30, 'Section B must be 30 marks (2 × 15)');
+  assert.equal(EXAM_MAX_SCORE, sectionA + sectionB, 'EXAM_MAX_SCORE must equal the sum of both sections');
+  assert.equal(EXAM_MAX_SCORE, 100);
+});
+
+test('The public exam payload never leaks marking keys or solutions', () => {
+  const payload = publicExamQuestions();
+
+  for (const q of payload.sectionA) {
+    assert.deepEqual(
+      Object.keys(q).sort(),
+      ['id', 'options', 'q', 'topic'],
+      `${q.id}: public question must not expose the answer or explanation`
+    );
+  }
+  for (const t of payload.sectionB) {
+    assert.deepEqual(
+      Object.keys(t).sort(),
+      ['id', 'label', 'marks', 'task'],
+      `${t.id}: public task must not expose the expected figure or working`
+    );
+  }
+  for (const g of payload.sectionBGroups) {
+    assert.deepEqual(Object.keys(g).sort(), ['id', 'scenario', 'title']);
+  }
+
+  const serialised = JSON.stringify(payload);
+  for (const forbidden of ['"answer"', '"explanation"', '"expected"', '"working"']) {
+    assert.ok(!serialised.includes(forbidden), `public payload must not contain ${forbidden}`);
+  }
+
+  assert.equal(payload.maxScore, EXAM_MAX_SCORE);
+  assert.equal(payload.sectionA.length, ACCA_EXAM_SECTION_A.length);
+  assert.equal(payload.sectionB.length, ACCA_EXAM_SECTION_B.length);
+  assert.equal(payload.sectionBGroups.length, SECTION_B_GROUPS.length);
 });
