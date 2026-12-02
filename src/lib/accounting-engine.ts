@@ -91,6 +91,9 @@ export interface OpenDocCandidate {
   counterparty: string;
   totalAmount: number;
   status: 'OPEN' | 'PAID';
+  /** Optional. Only used to break ties — the oldest open document settles first. */
+  issueDate?: string;
+  dueDate?: string;
 }
 
 export interface AutoMatchSuggestion {
@@ -141,7 +144,17 @@ export function computeGeneralLedger(accounts: AccountDef[], journals: JournalEn
   for (const j of journals) {
     for (const line of j.lines) {
       const target = map[line.accountCode];
-      if (!target) continue;
+      if (!target) {
+        // This used to `continue`, silently dropping the line. A journal whose
+        // lines partly vanish still *renders* — as a Statement of Financial
+        // Position that is out by exactly the dropped amount, with no error
+        // anywhere. The API rejects unknown codes on write, so reaching here
+        // means stored data is corrupt and the statements cannot be trusted.
+        throw new Error(
+          `Journal "${j.reference}" (${j.date}) posts to unknown account code ` +
+            `"${line.accountCode}". Every line must belong to the company's chart of accounts.`
+        );
+      }
       const dr = Number(line.debit || 0);
       const cr = Number(line.credit || 0);
       target.totalDr += dr;
@@ -291,29 +304,56 @@ export function suggestBankFeedMatches(
     if (tx.status === 'RECONCILED') continue;
     const isInflow = tx.amount > 0;
     const absAmt = Math.abs(tx.amount);
+    const ref = tx.reference.trim().toLowerCase();
+    const desc = tx.description.trim().toLowerCase();
 
-    const match = openOnly.find(doc => {
+    // Every document that could legitimately settle this line. This used to be
+    // a bare `.find()` — "the first open document with the right total" — so
+    // whenever two open invoices shared a total, the wrong one was reconciled
+    // and marked PAID with no warning.
+    const candidates = openOnly.filter(doc => {
       const sideMatches = (isInflow && doc.type === 'INVOICE') || (!isInflow && doc.type === 'BILL');
-      const amtMatches = Math.abs(doc.totalAmount - absAmt) < 0.01;
-      return sideMatches && amtMatches;
+      return sideMatches && Math.abs(doc.totalAmount - absAmt) < 0.01;
+    });
+    if (candidates.length === 0) continue;
+
+    const score = (doc: OpenDocCandidate): number => {
+      const number = doc.number.trim().toLowerCase();
+      const party = doc.counterparty.trim().toLowerCase();
+      let s = 0;
+      // Strongest evidence: the statement line quotes the document number.
+      if (number && (ref.includes(number) || desc.includes(number))) s += 100;
+      // Then: the counterparty is named in the narrative.
+      if (party && (desc.includes(party) || ref.includes(party))) s += 60;
+      else if (party.split(/\s+/).some(w => w.length > 3 && desc.includes(w))) s += 30;
+      return s;
+    };
+
+    const ranked = [...candidates].sort((a, b) => {
+      const diff = score(b) - score(a);
+      if (diff !== 0) return diff;
+      // Equal evidence: settle the oldest document first (FIFO), then by
+      // document number so the suggestion is deterministic across renders.
+      if ((a.dueDate ?? '') !== (b.dueDate ?? '')) return (a.dueDate ?? '') < (b.dueDate ?? '') ? -1 : 1;
+      if ((a.issueDate ?? '') !== (b.issueDate ?? '')) return (a.issueDate ?? '') < (b.issueDate ?? '') ? -1 : 1;
+      return a.number.localeCompare(b.number);
     });
 
-    if (match) {
-      const refMention =
-        tx.reference.toLowerCase().includes(match.number.toLowerCase()) ||
-        tx.description.toLowerCase().includes(match.counterparty.toLowerCase().split(' ')[0]);
-      suggestions[tx.id] = {
-        bankTxId: tx.id,
-        docId: match.id,
-        docNumber: match.number,
-        docType: match.type,
-        counterparty: match.counterparty,
-        confidence: refMention ? 'EXACT' : 'HIGH',
-        reason: refMention
-          ? `Exact amount ($${absAmt.toLocaleString()}) & reference match to ${match.number}`
-          : `Matching ${match.type.toLowerCase()} amount ($${absAmt.toLocaleString()}) for ${match.counterparty}`
-      };
-    }
+    const match = ranked[0];
+    const exact = score(match) >= 100;
+
+    suggestions[tx.id] = {
+      bankTxId: tx.id,
+      docId: match.id,
+      docNumber: match.number,
+      docType: match.type,
+      counterparty: match.counterparty,
+      confidence: exact ? 'EXACT' : 'HIGH',
+      reason: exact
+        ? `Exact amount ($${absAmt.toLocaleString()}) & reference match to ${match.number}`
+        : `Matching ${match.type.toLowerCase()} amount ($${absAmt.toLocaleString()}) for ${match.counterparty}` +
+          (ranked.length > 1 ? ` (${ranked.length} equal-amount candidates, oldest chosen)` : '')
+    };
   }
   return suggestions;
 }

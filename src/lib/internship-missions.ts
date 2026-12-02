@@ -294,12 +294,12 @@ export const INTERNSHIP_MISSIONS: Record<string, CompanyInternshipMission> = {
         id: 'mfg-3',
         order: 3,
         title: 'Run 2025 Plant & Building Depreciation',
-        workplaceTask: 'Run 2025 depreciation in Fixed Assets for the 5-Axis CNC Milling Line (20% RB = $28,800) or Assembly Plant Building (SL = $5,000).',
+        workplaceTask: 'Run 2025 depreciation in Fixed Assets for the 5-Axis CNC Milling Line (20% RB = $23,040) or Assembly Plant Building (SL = $5,000).',
         accaChapter: 'Ch. 6 Non-Current Assets',
         ifrsRef: 'IAS 16',
         targetTab: 'assets',
         actionLabel: 'Open Fixed Assets',
-        modelAnswer: 'CNC Line (20% RB): 20% × ($180,000 − $36,000) = $28,800. Building (SL): ($220,000 − $20,000) / 40 yrs = $5,000.',
+        modelAnswer: 'CNC Line (20% RB): 20% × ($180,000 − $64,800) = $23,040. Building (SL): ($220,000 − $20,000) / 40 yrs = $5,000.',
         examConnection: 'Notice how the CNC Line uses Reducing Balance (higher charge in early years) while the Building uses Straight-Line over 40 years.'
       },
       {

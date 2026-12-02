@@ -60,29 +60,55 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
       throw new RuleError(400, 'Asset is already fully depreciated to residual value.');
     }
 
-    const updatedAsset = await prisma.fixedAsset.update({
-      where: { id: asset.id },
-      data: {
-        accumulatedDep: round2(toNum(asset.accumulatedDep) + charge),
-        lastDepYear: parsed.data.fiscalYear
-      }
-    });
-
-    const journal = await prisma.journalEntry.create({
-      data: {
-        companyId: company.id,
-        reference: `DEP-${asset.assetTag}`,
-        date: `${parsed.data.fiscalYear}-12-31`,
-        description: `IAS 16 Annual Depreciation — ${asset.name} (${asset.method})`,
-        sourceType: 'DEPRECIATION',
-        lines: {
-          create: [
-            { accountCode: ACCT.DEPRECIATION_EXPENSE, debit: charge, credit: 0 },
-            { accountCode: asset.accumAccount, debit: 0, credit: charge }
-          ]
+    // The asset update and the journal must land together. They used to be two
+    // independent writes, so if journal creation failed after the asset was
+    // updated, accumulated depreciation rose with no corresponding entry and
+    // the trial balance stopped balancing with nothing to explain it.
+    //
+    // The claim is a conditional update rather than a read-then-write, so two
+    // concurrent POSTs for the same year cannot both clear the guard above:
+    // only the first matches `lastDepYear`, the loser updates 0 rows and gets
+    // a 409 instead of a second charge.
+    const { updatedAsset, journal } = await prisma.$transaction(async tx => {
+      const claimed = await tx.fixedAsset.updateMany({
+        where: {
+          id: asset.id,
+          OR: [{ lastDepYear: null }, { lastDepYear: { lt: parsed.data.fiscalYear } }]
+        },
+        data: {
+          accumulatedDep: round2(toNum(asset.accumulatedDep) + charge),
+          lastDepYear: parsed.data.fiscalYear
         }
-      },
-      include: { lines: true }
+      });
+
+      if (claimed.count === 0) {
+        throw new RuleError(
+          409,
+          `Depreciation for ${parsed.data.fiscalYear} has already been posted for ` +
+            `${asset.assetTag} — another request claimed it first.`
+        );
+      }
+
+      const updated = await tx.fixedAsset.findUniqueOrThrow({ where: { id: asset.id } });
+
+      const j = await tx.journalEntry.create({
+        data: {
+          companyId: company.id,
+          reference: `DEP-${asset.assetTag}`,
+          date: `${parsed.data.fiscalYear}-12-31`,
+          description: `IAS 16 Annual Depreciation — ${asset.name} (${asset.method})`,
+          sourceType: 'DEPRECIATION',
+          lines: {
+            create: [
+              { accountCode: ACCT.DEPRECIATION_EXPENSE, debit: charge, credit: 0 },
+              { accountCode: asset.accumAccount, debit: 0, credit: charge }
+            ]
+          }
+        },
+        include: { lines: true }
+      });
+
+      return { updatedAsset: updated, journal: j };
     });
 
     return { asset: updatedAsset, journal, charge };

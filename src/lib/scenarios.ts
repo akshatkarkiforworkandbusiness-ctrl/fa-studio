@@ -146,9 +146,12 @@ export const MULTI_COMPANY_SCENARIOS: ScenarioSeed[] = [
     description: 'Industrial precision components manufacturer. Practice heavy IAS 16 plant depreciation, raw materials & WIP inventory, IAS 37 warranty provisions, and industrial receivables.',
     accounts: [
       { code: '1100', name: 'Factory Machinery - Cost', category: 'Asset', subtype: 'NCA', normalSide: 'Dr', openingDr: 180000, openingCr: 0 },
-      { code: '1110', name: 'Accum. Depr - Machinery', category: 'Asset', subtype: 'NCA_Contra', normalSide: 'Cr', openingDr: 0, openingCr: 36000 },
+      // Opening accum. depreciation at 1 Jan 2025 is DERIVED from the purchase
+      // date rather than asserted (see fixedAssets below for the working):
+      //   Machinery 64,800 · Building 20,000
+      { code: '1110', name: 'Accum. Depr - Machinery', category: 'Asset', subtype: 'NCA_Contra', normalSide: 'Cr', openingDr: 0, openingCr: 64800 },
       { code: '1120', name: 'Factory Building - Cost', category: 'Asset', subtype: 'NCA', normalSide: 'Dr', openingDr: 220000, openingCr: 0 },
-      { code: '1130', name: 'Accum. Depr - Building', category: 'Asset', subtype: 'NCA_Contra', normalSide: 'Cr', openingDr: 0, openingCr: 22000 },
+      { code: '1130', name: 'Accum. Depr - Building', category: 'Asset', subtype: 'NCA_Contra', normalSide: 'Cr', openingDr: 0, openingCr: 20000 },
       { code: '1200', name: 'Cash at Bank', category: 'Asset', subtype: 'CA', normalSide: 'Dr', openingDr: 41200, openingCr: 0 },
       { code: '1210', name: 'Trade Receivables', category: 'Asset', subtype: 'CA', normalSide: 'Dr', openingDr: 52800, openingCr: 0 },
       { code: '1220', name: 'Inventory (Raw Materials & WIP)', category: 'Asset', subtype: 'CA', normalSide: 'Dr', openingDr: 64000, openingCr: 0 },
@@ -157,7 +160,12 @@ export const MULTI_COMPANY_SCENARIOS: ScenarioSeed[] = [
       { code: '2200', name: 'Warranty Provisions (IAS 37)', category: 'Liability', subtype: 'CL', normalSide: 'Cr', openingDr: 0, openingCr: 12000 },
       { code: '2300', name: 'Industrial Term Loan (7%)', category: 'Liability', subtype: 'NCL', normalSide: 'Cr', openingDr: 0, openingCr: 100000 },
       { code: '3000', name: 'Ordinary Share Capital', category: 'Equity', subtype: 'EQ', normalSide: 'Cr', openingDr: 0, openingCr: 250000 },
-      { code: '3100', name: 'Retained Earnings b/f', category: 'Equity', subtype: 'EQ', normalSide: 'Cr', openingDr: 0, openingCr: 71000 },
+      // The corrected opening depreciation above moves the credit side by
+      // +26,800 (machinery +28,800, building -2,000). Prior-year depreciation
+      // that was never recognised reduces opening equity, so it is absorbed
+      // here: 71,000 - 26,800 = 44,200. Opening trial balance still totals
+      // 842,000 on each side.
+      { code: '3100', name: 'Retained Earnings b/f', category: 'Equity', subtype: 'EQ', normalSide: 'Cr', openingDr: 0, openingCr: 44200 },
       { code: '4000', name: 'Industrial Sales Revenue', category: 'Income', subtype: 'OP_INC', normalSide: 'Cr', openingDr: 0, openingCr: 301000 },
       { code: '4100', name: 'Investment Income', category: 'Income', subtype: 'INV_INC', normalSide: 'Cr', openingDr: 0, openingCr: 2000 },
       { code: '5000', name: 'Cost of Goods Manufactured', category: 'Expense', subtype: 'COS', normalSide: 'Dr', openingDr: 195000, openingCr: 0 },
@@ -176,9 +184,18 @@ export const MULTI_COMPANY_SCENARIOS: ScenarioSeed[] = [
       { date: '2025-12-30', description: 'Wire Out — Vanguard Alloy Metals', reference: 'STL-5501', amount: -14800, status: 'UNMATCHED' },
       { date: '2025-12-31', description: 'Factory Grid Utility Direct Debit', reference: 'UTIL-DEC-25', amount: -2150, status: 'UNMATCHED' }
     ],
+    // Opening accumulated depreciation is DERIVED from the purchase date, so
+    // the register and the opening trial balance cannot drift apart:
+    //
+    //   CNC (20% reducing balance, bought 2023-01-01, 2 years to 1 Jan 2025)
+    //     2023: 20% x 180,000            = 36,000  -> accum 36,000
+    //     2024: 20% x (180,000 - 36,000) = 28,800  -> accum 64,800
+    //
+    //   Building (straight line, bought 2021-01-01, 4 years to 1 Jan 2025)
+    //     (220,000 - 20,000) / 40 = 5,000 per year x 4 = 20,000
     fixedAssets: [
-      { assetTag: 'MFG-CNC-01', name: '5-Axis CNC Milling Line', assetClass: 'Machinery', costAccount: '1100', accumAccount: '1110', purchaseDate: '2023-01-01', cost: 180000, residualValue: 10000, usefulLifeYrs: 10, method: 'REDUCING_BALANCE', ratePercent: 20, accumulatedDep: 36000 },
-      { assetTag: 'MFG-BLD-02', name: 'Assembly Plant Building', assetClass: 'Buildings', costAccount: '1120', accumAccount: '1130', purchaseDate: '2021-01-01', cost: 220000, residualValue: 20000, usefulLifeYrs: 40, method: 'STRAIGHT_LINE', ratePercent: 2.5, accumulatedDep: 22000 }
+      { assetTag: 'MFG-CNC-01', name: '5-Axis CNC Milling Line', assetClass: 'Machinery', costAccount: '1100', accumAccount: '1110', purchaseDate: '2023-01-01', cost: 180000, residualValue: 10000, usefulLifeYrs: 10, method: 'REDUCING_BALANCE', ratePercent: 20, accumulatedDep: 64800 },
+      { assetTag: 'MFG-BLD-02', name: 'Assembly Plant Building', assetClass: 'Buildings', costAccount: '1120', accumAccount: '1130', purchaseDate: '2021-01-01', cost: 220000, residualValue: 20000, usefulLifeYrs: 40, method: 'STRAIGHT_LINE', ratePercent: 2.5, accumulatedDep: 20000 }
     ]
   }
 ];
