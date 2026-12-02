@@ -1,3 +1,5 @@
+import { ACCT } from './account-codes';
+
 export interface AccountDef {
   code: string;
   name: string;
@@ -46,6 +48,10 @@ export interface FinancialStatements {
   investIncome: number;
   profitBeforeFinancing: number;
   financeCosts: number;
+  /** IFRS 18: profit before income taxes. */
+  profitBeforeIncomeTax: number;
+  /** IFRS 18: income tax expense for the period. */
+  incomeTaxExpense: number;
   netProfit: number;
   nonCurrentAssets: Array<{ name: string; cost: number; accumDep: number; nbv: number }>;
   totalNCA: number;
@@ -189,7 +195,13 @@ export function computeFinancialStatements(ledger: Record<string, ComputedAccoun
   const investIncome = all.filter(a => a.subtype === 'INV_INC').reduce((s, a) => s + a.balance, 0);
   const profitBeforeFinancing = operatingProfit + investIncome;
   const financeCosts = all.filter(a => a.subtype === 'FIN').reduce((s, a) => s + a.balance, 0);
-  const netProfit = profitBeforeFinancing - financeCosts;
+  const profitBeforeIncomeTax = profitBeforeFinancing - financeCosts;
+  // IFRS 18 requires income tax to be presented as its own category between
+  // profit before income taxes and profit for the period. Accounts with
+  // subtype 'TAX' feed it; charts that carry no income tax account simply
+  // report zero rather than omitting the category.
+  const incomeTaxExpense = all.filter(a => a.subtype === 'TAX').reduce((s, a) => s + a.balance, 0);
+  const netProfit = profitBeforeIncomeTax - incomeTaxExpense;
 
   // Pair NCA Cost accounts (1100 -> 1110, 1120 -> 1130)
   const ncaCosts = all.filter(a => a.subtype === 'NCA');
@@ -244,6 +256,8 @@ export function computeFinancialStatements(ledger: Record<string, ComputedAccoun
     investIncome,
     profitBeforeFinancing,
     financeCosts,
+    profitBeforeIncomeTax,
+    incomeTaxExpense,
     netProfit,
     nonCurrentAssets,
     totalNCA,
@@ -356,4 +370,250 @@ export function suggestBankFeedMatches(
     };
   }
   return suggestions;
+}
+
+/* ------------------------------------------------------------------ *
+ * IAS 7 — Statement of cash flows
+ * ------------------------------------------------------------------ */
+
+export interface CashFlowLine {
+  label: string;
+  amount: number;
+  /** Renders the line as a sub-total rather than a movement. */
+  emphasis?: 'subtotal' | 'total';
+}
+
+export interface CashFlowSection {
+  id: 'OPERATING' | 'INVESTING' | 'FINANCING';
+  title: string;
+  lines: CashFlowLine[];
+  subtotalLabel: string;
+  subtotal: number;
+}
+
+export interface CashFlowStatement {
+  sections: CashFlowSection[];
+  openingCash: number;
+  closingCash: number;
+  netChange: number;
+  /**
+   * True when the three section subtotals add up to the movement in cash
+   * over the period. Every cash-affecting journal is classified into exactly
+   * one section, so this holds by construction — it exists as an explicit
+   * check rather than an assumption.
+   */
+  isReconciled: boolean;
+}
+
+const r2 = (n: number) => Math.round(n * 100) / 100;
+
+/**
+ * IAS 7.6 cash and cash equivalents.
+ *
+ * All three scenario charts hold exactly one current asset named for cash
+ * ("Cash at Bank") and no overdraft facility, so subtype-plus-name cannot
+ * pick up a financing line. Kept local so the engine does not depend on the
+ * chart-of-accounts registry for a presentation concern.
+ */
+function isCashAccount(a: { subtype: string; name: string }): boolean {
+  return a.subtype === 'CA' && /cash|bank/i.test(a.name);
+}
+
+/** Opening balance restated in the account's natural direction. */
+function naturalOpening(a: AccountDef): number {
+  const net = a.openingDr - a.openingCr;
+  return a.normalSide === 'Dr' ? net : -net;
+}
+
+type CashCategory = 'OPERATING' | 'INVESTING' | 'FINANCING';
+
+/**
+ * Route a cash-affecting journal to one of the three IAS 7 categories from
+ * the accounts it touches on the non-cash side.
+ *
+ * IFRS 18's amendments to IAS 7 fix interest paid as Financing and interest
+ * received as Investing, which is why FIN and INV_INC are tested here rather
+ * than left to fall through to Operating.
+ */
+function classifyCashJournal(contraSubtypes: Set<string>): CashCategory {
+  if (contraSubtypes.has('NCL') || contraSubtypes.has('EQ') || contraSubtypes.has('FIN')) return 'FINANCING';
+  if (contraSubtypes.has('NCA') || contraSubtypes.has('NCA_Contra') || contraSubtypes.has('INV_INC')) return 'INVESTING';
+  return 'OPERATING';
+}
+
+function cashFlowLabel(contraSubtypes: Set<string>, cashDelta: number): string {
+  if (contraSubtypes.has('INV_INC')) return 'Interest received';
+  if (contraSubtypes.has('FIN')) return 'Interest paid';
+  if (contraSubtypes.has('EQ')) {
+    return cashDelta > 0 ? 'Proceeds from issue of share capital' : 'Dividends and other equity distributions';
+  }
+  if (contraSubtypes.has('NCL')) {
+    return cashDelta > 0 ? 'Proceeds from borrowings' : 'Repayment of borrowings';
+  }
+  return cashDelta > 0 ? 'Proceeds from disposal of non-current assets' : 'Purchase of non-current assets';
+}
+
+/** Presentation order for the two sections whose lines are built from journals. */
+const INVESTING_ORDER = [
+  'Interest received',
+  'Purchase of non-current assets',
+  'Proceeds from disposal of non-current assets'
+];
+const FINANCING_ORDER = [
+  'Proceeds from issue of share capital',
+  'Proceeds from borrowings',
+  'Repayment of borrowings',
+  'Dividends and other equity distributions',
+  'Interest paid'
+];
+
+function orderedLines(bucket: Map<string, number>, order: string[]): CashFlowLine[] {
+  const labels = [...order, ...[...bucket.keys()].filter(k => !order.includes(k))];
+  return labels.filter(k => bucket.has(k)).map(k => ({ label: k, amount: bucket.get(k)! }));
+}
+
+/**
+ * Build the IAS 7 statement of cash flows.
+ *
+ * The three section subtotals come from classifying every journal that moves
+ * cash, which means they sum to the movement in cash by construction. The
+ * operating section is then *presented* using the indirect method — starting
+ * from operating profit, adding back the non-cash depreciation charge and
+ * restating working capital — and any amount that presentation does not
+ * explain is shown on its own line rather than being quietly absorbed.
+ */
+export function computeCashFlowStatement(
+  ledger: Record<string, ComputedAccount>,
+  journals: JournalEntryRecord[],
+  statements: FinancialStatements
+): CashFlowStatement {
+  const all = Object.values(ledger);
+  const cashAccounts = all.filter(isCashAccount);
+
+  const openingCash = r2(cashAccounts.reduce((s, a) => s + naturalOpening(a), 0));
+  const closingCash = r2(cashAccounts.reduce((s, a) => s + a.balance, 0));
+  const netChange = r2(closingCash - openingCash);
+
+  let operatingCash = 0;
+  let taxesPaidCash = 0;
+  const investing = new Map<string, number>();
+  const financing = new Map<string, number>();
+
+  for (const j of journals) {
+    let cashDelta = 0;
+    const contra = new Set<string>();
+
+    for (const line of j.lines) {
+      const account = ledger[line.accountCode];
+      // computeGeneralLedger throws on an unknown code before we get here;
+      // skipping keeps this function total if it is ever called directly.
+      if (!account) continue;
+      const dr = Number(line.debit || 0);
+      const cr = Number(line.credit || 0);
+      if (isCashAccount(account)) cashDelta = r2(cashDelta + dr - cr);
+      else contra.add(account.subtype);
+    }
+
+    // No net movement of cash: an accrual, a depreciation charge, or a
+    // transfer between two cash accounts.
+    if (Math.abs(cashDelta) < 0.005) continue;
+
+    const category = classifyCashJournal(contra);
+    if (category === 'OPERATING') {
+      operatingCash = r2(operatingCash + cashDelta);
+      if (contra.has('TAX')) taxesPaidCash = r2(taxesPaidCash + cashDelta);
+      continue;
+    }
+    const bucket = category === 'INVESTING' ? investing : financing;
+    const label = cashFlowLabel(contra, cashDelta);
+    bucket.set(label, r2((bucket.get(label) ?? 0) + cashDelta));
+  }
+
+  // ---- Operating section, indirect method (IAS 7.20) ----
+  const movement = (a: ComputedAccount) => r2(a.balance - naturalOpening(a));
+  const movementOf = (accounts: ComputedAccount[]) => r2(accounts.reduce((s, a) => s + movement(a), 0));
+
+  const isNonCashCA = (a: ComputedAccount) => a.subtype === 'CA' && !isCashAccount(a);
+  const receivables = all.filter(a => isNonCashCA(a) && /receiv/i.test(a.name));
+  const inventory = all.filter(a => isNonCashCA(a) && /inventor/i.test(a.name));
+  const otherCA = all.filter(a => isNonCashCA(a) && !/receiv|inventor/i.test(a.name));
+  const payables = all.filter(a => a.subtype === 'CL' && /^trade payabl/i.test(a.name));
+  const otherCL = all.filter(a => a.subtype === 'CL' && !/^trade payabl/i.test(a.name));
+
+  // A rise in a current asset ties cash up; a rise in a current liability
+  // releases it.
+  const workingCapital = r2(
+    -movementOf(receivables) - movementOf(inventory) - movementOf(otherCA) +
+    movementOf(payables) + movementOf(otherCL)
+  );
+  const depreciation = r2(ledger[ACCT.DEPRECIATION_EXPENSE]?.balance ?? 0);
+  const taxesPaid = r2(taxesPaidCash);
+
+  const operatingLines: CashFlowLine[] = [
+    { label: 'Operating profit', amount: r2(statements.operatingProfit) }
+  ];
+  if (Math.abs(depreciation) >= 0.005) {
+    operatingLines.push({ label: 'Depreciation and amortisation', amount: depreciation });
+  }
+
+  const wcMovements: Array<[string, number]> = [
+    ['(Increase)/decrease in trade receivables', r2(-movementOf(receivables))],
+    ['(Increase)/decrease in inventory', r2(-movementOf(inventory))],
+    ['(Increase)/decrease in other current assets', r2(-movementOf(otherCA))],
+    ['Increase/(decrease) in trade payables', r2(movementOf(payables))],
+    ['Increase/(decrease) in other current liabilities', r2(movementOf(otherCL))]
+  ];
+  for (const [label, amount] of wcMovements) {
+    if (Math.abs(amount) >= 0.005) operatingLines.push({ label, amount });
+  }
+
+  const cashGenerated = r2(statements.operatingProfit + depreciation + workingCapital);
+  operatingLines.push({ label: 'Cash generated from operations', amount: cashGenerated, emphasis: 'subtotal' });
+
+  if (Math.abs(taxesPaid) >= 0.005) {
+    operatingLines.push({ label: 'Income taxes paid', amount: taxesPaid });
+  }
+
+  // Anything the indirect-method walk above cannot explain — a cash payment
+  // for something that never passed through operating profit or a working
+  // capital account — is surfaced here so the section still adds up instead
+  // of the subtotal quietly disagreeing with the movements.
+  const residual = r2(operatingCash - r2(cashGenerated + taxesPaid));
+  if (Math.abs(residual) >= 0.005) {
+    operatingLines.push({ label: 'Other operating cash flows', amount: residual });
+  }
+
+  const sections: CashFlowSection[] = [
+    {
+      id: 'OPERATING',
+      title: 'Cash flows from operating activities',
+      lines: operatingLines,
+      subtotalLabel: 'Net cash from operating activities',
+      subtotal: r2(operatingCash)
+    },
+    {
+      id: 'INVESTING',
+      title: 'Cash flows from investing activities',
+      lines: orderedLines(investing, INVESTING_ORDER),
+      subtotalLabel: 'Net cash used in investing activities',
+      subtotal: r2([...investing.values()].reduce((s, v) => s + v, 0))
+    },
+    {
+      id: 'FINANCING',
+      title: 'Cash flows from financing activities',
+      lines: orderedLines(financing, FINANCING_ORDER),
+      subtotalLabel: 'Net cash from financing activities',
+      subtotal: r2([...financing.values()].reduce((s, v) => s + v, 0))
+    }
+  ];
+
+  const subtotalSum = r2(sections.reduce((s, sec) => s + sec.subtotal, 0));
+
+  return {
+    sections,
+    openingCash,
+    closingCash,
+    netChange,
+    isReconciled: Math.abs(subtotalSum - netChange) < 0.01
+  };
 }

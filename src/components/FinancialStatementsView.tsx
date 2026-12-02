@@ -1,11 +1,19 @@
 'use client';
 
 import React, { useState } from 'react';
-import type { FinancialStatements } from '@/lib/accounting-engine';
+import type { CashFlowStatement, FinancialStatements } from '@/lib/accounting-engine';
 
 const fmt = (n: number) => (n < 0 ? `($${Math.abs(Math.round(n)).toLocaleString('en-US')})` : `$${Math.round(n).toLocaleString('en-US')}`);
 
-export function FinancialStatementsView({ companyName, statements }: { companyName: string; statements: FinancialStatements }) {
+export function FinancialStatementsView({
+  companyName,
+  statements,
+  cashFlow
+}: {
+  companyName: string;
+  statements: FinancialStatements;
+  cashFlow: CashFlowStatement;
+}) {
   const [mode, setMode] = useState<'ias1' | 'ifrs18'>('ifrs18');
 
   return (
@@ -56,6 +64,13 @@ export function FinancialStatementsView({ companyName, statements }: { companyNa
           {mode === 'ifrs18' && <div className="text-[11px] font-bold uppercase text-amber-700 pt-2">Financing Category</div>}
           <div className="flex justify-between pl-4 text-slate-600"><span>Finance Costs</span><span>{fmt(-statements.financeCosts)}</span></div>
 
+          <div className="flex justify-between font-bold text-slate-900 pt-1 border-t border-slate-200">
+            <span>Profit Before Income Taxes</span><span>{fmt(statements.profitBeforeIncomeTax)}</span>
+          </div>
+
+          {mode === 'ifrs18' && <div className="text-[11px] font-bold uppercase text-purple-700 pt-2">Income Tax Category</div>}
+          <div className="flex justify-between pl-4 text-slate-600"><span>Income Tax Expense</span><span>{fmt(-statements.incomeTaxExpense)}</span></div>
+
           <div className="flex justify-between font-extrabold text-sm text-slate-900 pt-2 mt-2 border-t-2 border-slate-900">
             <span>Profit for the Year</span><span>{fmt(statements.netProfit)}</span>
           </div>
@@ -92,6 +107,63 @@ export function FinancialStatementsView({ companyName, statements }: { companyNa
           <div className="flex justify-between pl-4"><span>Current Liabilities</span><span>{fmt(statements.totalCL)}</span></div>
           <div className="flex justify-between font-extrabold text-sm text-brand-800 py-1.5 px-2 rounded bg-brand-50/50 border-y border-brand-200">
             <span>TOTAL EQUITY &amp; LIABILITIES</span><span>{fmt(statements.totalEquityAndLiabilities)}</span>
+          </div>
+        </div>
+      </div>
+
+      {/* IAS 7 — Statement of Cash Flows */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-3 text-xs tabular-nums">
+        <div className="flex items-center justify-between pb-3 border-b border-slate-200">
+          <div>
+            <h3 className="text-sm font-bold text-slate-900">Statement of Cash Flows</h3>
+            <p className="text-[11px] text-slate-500">Indirect method — IAS 7, syllabus outcome G5</p>
+          </div>
+          <span
+            className={`px-2.5 py-0.5 rounded-full font-bold ${
+              cashFlow.isReconciled ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
+            }`}
+          >
+            {cashFlow.isReconciled ? 'Reconciled' : 'Does not reconcile'}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          {cashFlow.sections.map(section => (
+            <div key={section.id} className="space-y-1.5">
+              <div className="text-[11px] font-bold uppercase text-slate-500">{section.title}</div>
+              {section.lines.length === 0 && (
+                <div className="pl-4 italic text-slate-400">No cash flows in this category</div>
+              )}
+              {section.lines.map(line => (
+                <div
+                  key={line.label}
+                  className={
+                    line.emphasis
+                      ? 'flex justify-between font-bold text-slate-900 pt-1 mt-1 border-t border-slate-200'
+                      : 'flex justify-between pl-4 text-slate-600'
+                  }
+                >
+                  <span>{line.label}</span>
+                  <span>{fmt(line.amount)}</span>
+                </div>
+              ))}
+              <div className="flex justify-between font-bold text-slate-900 pt-1 mt-1 border-t border-slate-200">
+                <span>{section.subtotalLabel}</span>
+                <span>{fmt(section.subtotal)}</span>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <div className="space-y-1 pt-2 border-t-2 border-slate-900">
+          <div className="flex justify-between text-slate-600">
+            <span>Net increase/(decrease) in cash</span><span>{fmt(cashFlow.netChange)}</span>
+          </div>
+          <div className="flex justify-between text-slate-600">
+            <span>Cash at beginning of period</span><span>{fmt(cashFlow.openingCash)}</span>
+          </div>
+          <div className="flex justify-between font-extrabold text-sm text-slate-900 pt-1 border-t border-slate-200">
+            <span>Cash at end of period</span><span>{fmt(cashFlow.closingCash)}</span>
           </div>
         </div>
       </div>

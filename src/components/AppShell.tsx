@@ -16,7 +16,8 @@ import { LedgerWorkbenchView } from './LedgerWorkbenchView';
 import { FinancialStatementsView } from './FinancialStatementsView';
 import { StudyExamView } from './StudyExamView';
 import {
-  computeGeneralLedger, computeFinancialStatements, calculateAnnualDepreciation,
+  computeGeneralLedger, computeFinancialStatements, computeCashFlowStatement,
+  calculateAnnualDepreciation,
   type AccountDef, type BankFeedItem, type JournalEntryRecord
 } from '@/lib/accounting-engine';
 import { MULTI_COMPANY_SCENARIOS } from '@/lib/scenarios';
@@ -108,6 +109,10 @@ export function AppShell() {
   const activeCompany = companies.find(c => c.id === activeCompanyId) || companies[0];
   const ledger = useMemo(() => computeGeneralLedger(activeCompany.accounts, activeCompany.journals), [activeCompany]);
   const statements = useMemo(() => computeFinancialStatements(ledger), [ledger]);
+  const cashFlow = useMemo(
+    () => computeCashFlowStatement(ledger, activeCompany.journals, statements),
+    [ledger, activeCompany.journals, statements]
+  );
 
   const activeMission = INTERNSHIP_MISSIONS[activeCompany.slug] || INTERNSHIP_MISSIONS['meridian-retail'];
   const missionStepStatus = useMemo(
@@ -576,7 +581,7 @@ export function AppShell() {
             />
           )}
           {activeTab === 'statements' && (
-            <FinancialStatementsView companyName={activeCompany.name} statements={statements} />
+            <FinancialStatementsView companyName={activeCompany.name} statements={statements} cashFlow={cashFlow} />
           )}
           {(activeTab === 'study' || activeTab === 'exam') && (
             <StudyExamView

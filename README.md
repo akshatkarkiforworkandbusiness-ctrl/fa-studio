@@ -21,7 +21,10 @@ Modelled on modern cloud bookkeeping workflows and the
 - **Fixed asset register (IAS 16 / IAS 38)** — cost, accumulated depreciation, NBV, straight-line
   vs reducing balance, one-click annual depreciation runs.
 - **Live financial statements** — profit or loss with an **IAS 1 ⇄ [IFRS 18](https://www.ifrs.org/issued-standards/list-of-standards/ifrs-18-presentation-and-disclosure-in-financial-statements/)**
-  (operating / investing / financing) toggle, statement of financial position, and ratio analysis.
+  (operating / investing / financing) toggle, statement of financial position, ratio analysis, and an
+  **[IAS 7](https://www.ifrs.org/issued-standards/list-of-standards/ias-7-statement-of-cash-flows/)**
+  statement of cash flows built from the live journal set — indirect method, with interest paid shown
+  as financing and interest received as investing per the IFRS 18 amendments.
 - **Internship missions** — each company opens with a manager's brief and six guided close steps,
   each tied to an ACCA chapter, with "back-on-track" journals that post the correct entry and
   explain the reasoning.

@@ -28,6 +28,8 @@ export const ACCT = {
   INVESTMENT_INCOME: '4100',
   /** Depreciation & amortisation expense. */
   DEPRECIATION_EXPENSE: '5400',
+  /** Income tax expense (IFRS 18 income tax category). */
+  INCOME_TAX_EXPENSE: '5600',
   /** Default expense code for uncoded bank debits. */
   BANK_CHARGES: '5500',
   /** Default income code for uncoded bank credits. */

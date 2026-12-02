@@ -17,7 +17,7 @@ import { BrandLogo } from '@/components/BrandLogo';
 export const metadata: Metadata = {
   title: 'FA Studio — Learn Financial Accounting by Doing the Close',
   description:
-    'A multi-company accounting sandbox and ACCA FA (2026–27) exam simulator. Post journals, reconcile a live bank feed, depreciate plant assets, and read IFRS 18 statements that update as you type.',
+    'A multi-company accounting sandbox and ACCA FA (2026–27) exam simulator. Post journals, reconcile a live bank feed, depreciate plant assets, and read IFRS 18 statements — including an IAS 7 cash flow statement — that update as you type.',
   keywords: [
     'ACCA FA',
     'financial accounting',
@@ -52,8 +52,8 @@ const FEATURES = [
   {
     icon: FileSpreadsheet,
     title: 'Statements that reconcile',
-    body: 'Every posting flows through a real double-entry engine, so the trial balance, profit or loss, and financial position stay in step. Toggle between IAS 1 and the IFRS 18 presentation.',
-    detail: 'IAS 1 ⇄ IFRS 18'
+    body: 'Every posting flows through a real double-entry engine, so the trial balance, profit or loss, financial position and cash flow statement stay in step. Toggle between IAS 1 and the IFRS 18 presentation.',
+    detail: 'IAS 1 ⇄ IFRS 18 · IAS 7'
   }
 ];
 
@@ -407,6 +407,7 @@ export default function LandingPage() {
                   { c: 'IAS 16', t: 'Property, plant & equipment', d: 'Straight-line vs reducing balance' },
                   { c: 'IAS 38', t: 'Intangible assets', d: 'Research vs development spend' },
                   { c: 'IFRS 18', t: 'Presentation & disclosure', d: 'Operating / investing / financing' },
+                  { c: 'IAS 7', t: 'Statement of cash flows', d: 'Indirect method, live from your journals' },
                   { c: 'IAS 37', t: 'Provisions & contingencies', d: 'Probable vs possible obligations' }
                 ].map(s => (
                   <div key={s.c} className="flex items-start gap-3 border-b border-slate-700 pb-3 last:border-0 last:pb-0">

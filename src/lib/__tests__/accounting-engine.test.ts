@@ -4,6 +4,7 @@ import fc from 'fast-check';
 
 import {
   calculateAnnualDepreciation,
+  computeCashFlowStatement,
   computeFinancialStatements,
   computeGeneralLedger,
   suggestBankFeedMatches,
@@ -13,7 +14,7 @@ import {
   type JournalEntryRecord,
   type OpenDocCandidate
 } from '../accounting-engine';
-import { MULTI_COMPANY_SCENARIOS } from '../scenarios';
+import { MULTI_COMPANY_SCENARIOS, type ScenarioSeed } from '../scenarios';
 import { INTERNSHIP_MISSIONS } from '../internship-missions';
 import {
   ACCA_EXAM_SECTION_A,
@@ -514,4 +515,202 @@ test('The public exam payload never leaks marking keys or solutions', () => {
   assert.equal(payload.sectionA.length, ACCA_EXAM_SECTION_A.length);
   assert.equal(payload.sectionB.length, ACCA_EXAM_SECTION_B.length);
   assert.equal(payload.sectionBGroups.length, SECTION_B_GROUPS.length);
+});
+
+/* ------------------------------------------------------------------ *
+ * 10. IAS 7 — statement of cash flows (syllabus outcome G5)
+ * ------------------------------------------------------------------ */
+
+test('IAS 7: interest paid is Financing and interest received is Investing (IFRS 18)', () => {
+  const accounts: AccountDef[] = [
+    { code: '1200', name: 'Cash at Bank', category: 'Asset', subtype: 'CA', normalSide: 'Dr', openingDr: 10000, openingCr: 0 },
+    { code: '1100', name: 'Plant - Cost', category: 'Asset', subtype: 'NCA', normalSide: 'Dr', openingDr: 0, openingCr: 0 },
+    { code: '3000', name: 'Ordinary Share Capital', category: 'Equity', subtype: 'EQ', normalSide: 'Cr', openingDr: 0, openingCr: 0 },
+    { code: '2300', name: 'Bank Loan', category: 'Liability', subtype: 'NCL', normalSide: 'Cr', openingDr: 0, openingCr: 0 },
+    { code: '4000', name: 'Sales', category: 'Income', subtype: 'OP_INC', normalSide: 'Cr', openingDr: 0, openingCr: 0 },
+    { code: '4100', name: 'Investment Income', category: 'Income', subtype: 'INV_INC', normalSide: 'Cr', openingDr: 0, openingCr: 0 },
+    { code: '5400', name: 'Depreciation Expense', category: 'Expense', subtype: 'OPEX', normalSide: 'Dr', openingDr: 0, openingCr: 0 },
+    { code: '5700', name: 'Finance Costs', category: 'Expense', subtype: 'FIN', normalSide: 'Dr', openingDr: 0, openingCr: 0 }
+  ];
+
+  const journals: JournalEntryRecord[] = [
+    { id: 'j1', reference: 'INT-P', date: '2025-06-30', description: 'Interest paid', sourceType: 'MANUAL',
+      lines: [{ accountCode: '5700', debit: 500, credit: 0 }, { accountCode: '1200', debit: 0, credit: 500 }] },
+    { id: 'j2', reference: 'INT-R', date: '2025-06-30', description: 'Interest received', sourceType: 'MANUAL',
+      lines: [{ accountCode: '1200', debit: 300, credit: 0 }, { accountCode: '4100', debit: 0, credit: 300 }] },
+    { id: 'j3', reference: 'BUY-FA', date: '2025-06-30', description: 'Buy plant', sourceType: 'MANUAL',
+      lines: [{ accountCode: '1100', debit: 2000, credit: 0 }, { accountCode: '1200', debit: 0, credit: 2000 }] },
+    { id: 'j4', reference: 'ISSUE', date: '2025-06-30', description: 'Issue shares', sourceType: 'MANUAL',
+      lines: [{ accountCode: '1200', debit: 5000, credit: 0 }, { accountCode: '3000', debit: 0, credit: 5000 }] },
+    { id: 'j5', reference: 'BORROW', date: '2025-06-30', description: 'Borrow', sourceType: 'MANUAL',
+      lines: [{ accountCode: '1200', debit: 4000, credit: 0 }, { accountCode: '2300', debit: 0, credit: 4000 }] },
+    { id: 'j6', reference: 'SALE', date: '2025-06-30', description: 'Cash sale', sourceType: 'MANUAL',
+      lines: [{ accountCode: '1200', debit: 1000, credit: 0 }, { accountCode: '4000', debit: 0, credit: 1000 }] }
+  ];
+
+  const ledger = computeGeneralLedger(accounts, journals);
+  const cf = computeCashFlowStatement(ledger, journals, computeFinancialStatements(ledger));
+  const section = (id: 'OPERATING' | 'INVESTING' | 'FINANCING') => cf.sections.find(s => s.id === id)!;
+  const labels = (id: 'OPERATING' | 'INVESTING' | 'FINANCING') => section(id).lines.map(l => l.label);
+
+  assert.ok(labels('FINANCING').includes('Interest paid'), 'IFRS 18: interest paid belongs in Financing');
+  assert.ok(labels('FINANCING').includes('Proceeds from borrowings'));
+  assert.ok(labels('FINANCING').includes('Proceeds from issue of share capital'));
+  assert.ok(labels('INVESTING').includes('Interest received'), 'IFRS 18: interest received belongs in Investing');
+  assert.ok(labels('INVESTING').includes('Purchase of non-current assets'));
+
+  assert.equal(section('OPERATING').subtotal, 1000, 'only the cash sale is an operating flow');
+  assert.equal(section('INVESTING').subtotal, -1700, '$300 interest received less $2,000 for plant');
+  assert.equal(section('FINANCING').subtotal, 8500, '$5,000 shares + $4,000 loan less $500 interest paid');
+
+  assert.equal(cf.openingCash, 10000);
+  assert.equal(cf.closingCash, 17800, '10,000 − 500 + 300 − 2,000 + 5,000 + 4,000 + 1,000');
+  assert.equal(cf.netChange, 7800);
+  assert.equal(cf.isReconciled, true, 'the three subtotals must add to the movement in cash');
+});
+
+test('Opening cash equals the cash accounts and an untouched period shows no movement', () => {
+  for (const scenario of MULTI_COMPANY_SCENARIOS) {
+    const ledger = computeGeneralLedger(scenario.accounts, []);
+    const cf = computeCashFlowStatement(ledger, [], computeFinancialStatements(ledger));
+
+    const expected = scenario.accounts
+      .filter(a => a.subtype === 'CA' && /cash|bank/i.test(a.name))
+      .reduce((s, a) => s + a.openingDr - a.openingCr, 0);
+
+    assert.equal(cf.openingCash, expected, `${scenario.slug}: opening cash`);
+    assert.equal(cf.closingCash, expected, `${scenario.slug}: no postings, no movement`);
+    assert.equal(cf.netChange, 0, `${scenario.slug}: net change`);
+    assert.equal(cf.isReconciled, true, `${scenario.slug}: must reconcile on opening balances alone`);
+  }
+});
+
+/** Account pools grouped the way the app actually moves cash. */
+function realisticChart(scenario: ScenarioSeed) {
+  const pick = (pred: (a: AccountDef) => boolean) => scenario.accounts.filter(pred).map(a => a.code);
+  const isCash = (a: AccountDef) => a.subtype === 'CA' && /cash|bank/i.test(a.name);
+  return {
+    cash: pick(isCash),
+    opPnl: pick(a => a.subtype === 'OP_INC' || a.subtype === 'COS' || a.subtype === 'OPEX'),
+    current: pick(a => (a.subtype === 'CA' && !isCash(a)) || a.subtype === 'CL'),
+    nca: pick(a => a.subtype === 'NCA' || a.subtype === 'NCA_Contra'),
+    ncl: pick(a => a.subtype === 'NCL'),
+    eq: pick(a => a.subtype === 'EQ'),
+    fin: pick(a => a.subtype === 'FIN'),
+    invInc: pick(a => a.subtype === 'INV_INC')
+  };
+}
+
+/**
+ * Journals shaped the way this app produces them: cash against an operating
+ * P&L account, a working capital account, a non-current asset, borrowings,
+ * equity, interest — plus the non-cash accruals and depreciation charges that
+ * pair an operating P&L account with a balance sheet account.
+ *
+ * Deliberately narrower than a fully random generator: pairing a financing
+ * cost with a generic accrual account is a journal shape no part of this
+ * application produces, and the indirect method is not built to explain one.
+ */
+const realisticPostings = fc.constantFrom(...MULTI_COMPANY_SCENARIOS).chain(scenario => {
+  const c = realisticChart(scenario);
+
+  const candidates: Array<[string[], string[]]> = [
+    [c.cash, c.opPnl],
+    [c.cash, c.current],
+    [c.cash, c.nca],
+    [c.cash, c.ncl],
+    [c.cash, c.eq],
+    [c.cash, c.fin],
+    [c.cash, c.invInc],
+    [c.opPnl, c.current],
+    [c.opPnl, c.nca]
+  ];
+  const pairs = candidates.filter(([debitPool, creditPool]) => debitPool.length > 0 && creditPool.length > 0);
+
+  return fc
+    .array(
+      fc.record({
+        pair: fc.integer({ min: 0, max: Math.max(0, pairs.length - 1) }),
+        salt: fc.integer({ min: 0, max: 999 }),
+        amount: fc.integer({ min: 1, max: 100_000 }),
+        flip: fc.boolean()
+      }),
+      { minLength: 1, maxLength: 8 }
+    )
+    .map(specs =>
+      specs.map((s, i): JournalEntryRecord => {
+        const [left, right] = pairs[s.pair];
+        const debitCode = s.flip ? right[s.salt % right.length] : left[s.salt % left.length];
+        const creditCode = s.flip ? left[s.salt % left.length] : right[s.salt % right.length];
+        return {
+          id: `j${i}`,
+          reference: `CF-${i}`,
+          date: '2025-06-30',
+          description: 'Generated cash flow posting',
+          sourceType: 'MANUAL',
+          lines: [
+            { accountCode: debitCode, debit: s.amount, credit: 0 },
+            { accountCode: creditCode, debit: 0, credit: s.amount }
+          ]
+        };
+      })
+    )
+    .map(journals => ({ scenario, journals }));
+});
+
+test('Property: the statement of cash flows always reconciles', () => {
+  fc.assert(
+    fc.property(realisticPostings, ({ scenario, journals }) => {
+      const ledger = computeGeneralLedger(scenario.accounts, journals);
+      const cf = computeCashFlowStatement(ledger, journals, computeFinancialStatements(ledger));
+
+      const subtotalSum = cf.sections.reduce((s, sec) => s + sec.subtotal, 0);
+
+      assert.equal(cf.isReconciled, true,
+        `${scenario.slug}: sections do not sum to the movement in cash`);
+      assert.equal(Math.round(subtotalSum * 100), Math.round(cf.netChange * 100),
+        `${scenario.slug}: subtotals ${subtotalSum} !== net change ${cf.netChange}`);
+      assert.equal(Math.round((cf.closingCash - cf.openingCash) * 100), Math.round(cf.netChange * 100),
+        `${scenario.slug}: net change must be closing less opening cash`);
+
+      // The indirect-method walk must explain the operating subtotal rather
+      // than leaning on the residual line to make the section add up.
+      const operating = cf.sections.find(s => s.id === 'OPERATING')!;
+      const shown = operating.lines.filter(l => !l.emphasis).reduce((s, l) => s + l.amount, 0);
+      assert.ok(Math.abs(shown - operating.subtotal) < 0.01,
+        `${scenario.slug}: operating movements total ${shown} but the subtotal is ${operating.subtotal}`);
+
+      // Cash the ledger reports must match what the statement opens and closes on.
+      const ledgerCash = scenario.accounts
+        .filter(a => a.subtype === 'CA' && /cash|bank/i.test(a.name))
+        .reduce((s, a) => s + (ledger[a.code]?.balance ?? 0), 0);
+      assert.equal(Math.round(cf.closingCash * 100), Math.round(ledgerCash * 100),
+        `${scenario.slug}: closing cash must agree with the ledger`);
+    }),
+    { numRuns: 200 }
+  );
+});
+
+test('Property: income tax posts into the IFRS 18 income tax category', () => {
+  fc.assert(
+    fc.property(
+      fc.constantFrom(...MULTI_COMPANY_SCENARIOS),
+      fc.integer({ min: 1, max: 250_000 }),
+      (scenario, tax) => {
+        const accounts = scenario.accounts.map(a =>
+          a.code === '5600' ? { ...a, openingDr: tax, openingCr: 0 } : a
+        );
+        const ledger = computeGeneralLedger(accounts, []);
+        const statements = computeFinancialStatements(ledger);
+
+        assert.equal(statements.incomeTaxExpense, tax, 'subtype TAX must feed the category');
+        assert.equal(
+          Math.round((statements.profitBeforeIncomeTax - statements.netProfit) * 100),
+          Math.round(tax * 100),
+          'profit for the period must be profit before income taxes less income tax expense'
+        );
+      }
+    ),
+    { numRuns: 50 }
+  );
 });

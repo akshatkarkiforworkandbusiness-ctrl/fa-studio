@@ -66,6 +66,7 @@ export const MULTI_COMPANY_SCENARIOS: ScenarioSeed[] = [
       { code: '2120', name: 'Accruals', category: 'Liability', subtype: 'CL', normalSide: 'Cr', openingDr: 0, openingCr: 1200 },
       { code: '2200', name: 'Provisions (Warranty)', category: 'Liability', subtype: 'CL', normalSide: 'Cr', openingDr: 0, openingCr: 0 },
       { code: '2300', name: 'Bank Loan (6% Long-Term)', category: 'Liability', subtype: 'NCL', normalSide: 'Cr', openingDr: 0, openingCr: 30000 },
+      { code: '2400', name: 'Income Tax Payable', category: 'Liability', subtype: 'CL', normalSide: 'Cr', openingDr: 0, openingCr: 0 },
       { code: '3000', name: 'Ordinary Share Capital', category: 'Equity', subtype: 'EQ', normalSide: 'Cr', openingDr: 0, openingCr: 50000 },
       { code: '3100', name: 'Retained Earnings b/f', category: 'Equity', subtype: 'EQ', normalSide: 'Cr', openingDr: 0, openingCr: 18230 },
       { code: '4000', name: 'Retail Sales Revenue', category: 'Income', subtype: 'OP_INC', normalSide: 'Cr', openingDr: 0, openingCr: 84500 },
@@ -76,6 +77,7 @@ export const MULTI_COMPANY_SCENARIOS: ScenarioSeed[] = [
       { code: '5300', name: 'Utilities & Store Ops', category: 'Expense', subtype: 'OPEX', normalSide: 'Dr', openingDr: 3100, openingCr: 0 },
       { code: '5400', name: 'Depreciation Expense', category: 'Expense', subtype: 'OPEX', normalSide: 'Dr', openingDr: 0, openingCr: 0 },
       { code: '5500', name: 'Bank Charges & Bad Debts', category: 'Expense', subtype: 'OPEX', normalSide: 'Dr', openingDr: 0, openingCr: 0 },
+      { code: '5600', name: 'Income Tax Expense', category: 'Expense', subtype: 'TAX', normalSide: 'Dr', openingDr: 0, openingCr: 0 },
       { code: '5700', name: 'Finance Costs', category: 'Expense', subtype: 'FIN', normalSide: 'Dr', openingDr: 1800, openingCr: 0 }
     ],
     invoices: [
@@ -112,6 +114,7 @@ export const MULTI_COMPANY_SCENARIOS: ScenarioSeed[] = [
       { code: '2110', name: 'Sales Tax Payable', category: 'Liability', subtype: 'CL', normalSide: 'Cr', openingDr: 0, openingCr: 0 },
       { code: '2120', name: 'Deferred Subscription Revenue (IFRS 15)', category: 'Liability', subtype: 'CL', normalSide: 'Cr', openingDr: 0, openingCr: 36000 },
       { code: '2300', name: 'Venture Debt (5% Facility)', category: 'Liability', subtype: 'NCL', normalSide: 'Cr', openingDr: 0, openingCr: 40000 },
+      { code: '2400', name: 'Income Tax Payable', category: 'Liability', subtype: 'CL', normalSide: 'Cr', openingDr: 0, openingCr: 0 },
       { code: '3000', name: 'Ordinary Share Capital', category: 'Equity', subtype: 'EQ', normalSide: 'Cr', openingDr: 0, openingCr: 100000 },
       { code: '3100', name: 'Retained Earnings b/f', category: 'Equity', subtype: 'EQ', normalSide: 'Cr', openingDr: 0, openingCr: 24000 },
       { code: '4000', name: 'Subscription Revenue', category: 'Income', subtype: 'OP_INC', normalSide: 'Cr', openingDr: 0, openingCr: 151500 },
@@ -121,6 +124,7 @@ export const MULTI_COMPANY_SCENARIOS: ScenarioSeed[] = [
       { code: '5300', name: 'R&D Research Expense (IAS 38)', category: 'Expense', subtype: 'OPEX', normalSide: 'Dr', openingDr: 19000, openingCr: 0 },
       { code: '5400', name: 'Depreciation & Amortisation', category: 'Expense', subtype: 'OPEX', normalSide: 'Dr', openingDr: 0, openingCr: 0 },
       { code: '5500', name: 'Payment Gateway & Bank Fees', category: 'Expense', subtype: 'OPEX', normalSide: 'Dr', openingDr: 0, openingCr: 0 },
+      { code: '5600', name: 'Income Tax Expense', category: 'Expense', subtype: 'TAX', normalSide: 'Dr', openingDr: 0, openingCr: 0 },
       { code: '5700', name: 'Finance Costs', category: 'Expense', subtype: 'FIN', normalSide: 'Dr', openingDr: 2000, openingCr: 0 }
     ],
     invoices: [
@@ -159,6 +163,7 @@ export const MULTI_COMPANY_SCENARIOS: ScenarioSeed[] = [
       { code: '2110', name: 'Sales Tax Payable', category: 'Liability', subtype: 'CL', normalSide: 'Cr', openingDr: 0, openingCr: 0 },
       { code: '2200', name: 'Warranty Provisions (IAS 37)', category: 'Liability', subtype: 'CL', normalSide: 'Cr', openingDr: 0, openingCr: 12000 },
       { code: '2300', name: 'Industrial Term Loan (7%)', category: 'Liability', subtype: 'NCL', normalSide: 'Cr', openingDr: 0, openingCr: 100000 },
+      { code: '2400', name: 'Income Tax Payable', category: 'Liability', subtype: 'CL', normalSide: 'Cr', openingDr: 0, openingCr: 0 },
       { code: '3000', name: 'Ordinary Share Capital', category: 'Equity', subtype: 'EQ', normalSide: 'Cr', openingDr: 0, openingCr: 250000 },
       // The corrected opening depreciation above moves the credit side by
       // +26,800 (machinery +28,800, building -2,000). Prior-year depreciation
@@ -173,6 +178,7 @@ export const MULTI_COMPANY_SCENARIOS: ScenarioSeed[] = [
       { code: '5300', name: 'Factory Power & Utilities', category: 'Expense', subtype: 'OPEX', normalSide: 'Dr', openingDr: 14000, openingCr: 0 },
       { code: '5400', name: 'Depreciation Expense', category: 'Expense', subtype: 'OPEX', normalSide: 'Dr', openingDr: 0, openingCr: 0 },
       { code: '5500', name: 'Warranty & Bank Expense', category: 'Expense', subtype: 'OPEX', normalSide: 'Dr', openingDr: 0, openingCr: 0 },
+      { code: '5600', name: 'Income Tax Expense', category: 'Expense', subtype: 'TAX', normalSide: 'Dr', openingDr: 0, openingCr: 0 },
       { code: '5700', name: 'Finance Costs', category: 'Expense', subtype: 'FIN', normalSide: 'Dr', openingDr: 7000, openingCr: 0 }
     ],
     invoices: [
