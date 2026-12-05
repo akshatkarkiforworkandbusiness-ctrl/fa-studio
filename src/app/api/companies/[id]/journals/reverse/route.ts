@@ -93,7 +93,7 @@ type Tx = Prisma.TransactionClient;
 async function restoreLinkedRecord(
   tx: Tx,
   companyId: string,
-  original: { sourceType: string; reference: string; date: string; id: string; lines: Array<{ accountCode: string; debit: unknown }> }
+  original: { sourceType: string; reference: string; date: string; id: string; lines: Array<{ accountCode: string; debit: unknown; credit: unknown }> }
 ) {
   switch (original.sourceType) {
     case 'INVOICE':
@@ -150,6 +150,37 @@ async function restoreLinkedRecord(
         data: {
           accumulatedDep: round2(Math.max(0, toNum(asset.accumulatedDep) - charge)),
           lastDepYear: prior ? Number(prior.date.slice(0, 4)) : null
+        }
+      });
+      break;
+    }
+
+    case 'DISPOSAL':
+    case 'REVALUATION': {
+      // Reversing the entry must put the asset back in the register as well
+      // as in the ledger, or the two would report different carrying amounts
+      // for the same asset. The register is restored by undoing the net
+      // effect the entry had on each of the asset's accounts.
+      const tag = original.reference.startsWith('DISP-')
+        ? original.reference.slice(5)
+        : original.reference.startsWith('REVAL-')
+          ? original.reference.slice(6)
+          : original.reference;
+      const asset = await tx.fixedAsset.findFirst({ where: { companyId, assetTag: tag } });
+      if (!asset) break;
+
+      const netOn = (code: string) =>
+        original.lines
+          .filter(l => l.accountCode === code)
+          .reduce((sum, l) => sum + toNum(l.debit) - toNum(l.credit), 0);
+
+      await tx.fixedAsset.update({
+        where: { id: asset.id },
+        data: {
+          cost: round2(toNum(asset.cost) - netOn(asset.costAccount)),
+          accumulatedDep: round2(Math.max(0, toNum(asset.accumulatedDep) + netOn(asset.accumAccount))),
+          disposalDate: null,
+          disposalProceeds: null
         }
       });
       break;

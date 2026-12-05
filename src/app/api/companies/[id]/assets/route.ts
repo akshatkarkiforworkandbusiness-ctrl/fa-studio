@@ -4,7 +4,7 @@ import { prisma } from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
 import { calculateAnnualDepreciation } from '@/lib/accounting-engine';
 import { ACCT } from '@/lib/account-codes';
-import { guard, loadOwnedCompany, round2, RuleError, toNum } from '@/lib/company-rules';
+import { guard, loadOwnedCompany, round2, RuleError, toNum, assertYearOpen } from '@/lib/company-rules';
 import { serialize } from '@/lib/serialize';
 
 const DepSchema = z.object({
@@ -25,10 +25,20 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
     const parsed = DepSchema.safeParse(body);
     if (!parsed.success) throw new RuleError(400, 'Invalid depreciation request.');
 
+    await assertYearOpen(company);
+
     const asset = await prisma.fixedAsset.findFirst({
       where: { id: parsed.data.assetId, companyId: company.id }
     });
     if (!asset) throw new RuleError(404, 'Fixed asset not found.');
+
+    if (asset.disposalDate) {
+      throw new RuleError(
+        409,
+        `${asset.assetTag} was disposed of on ${asset.disposalDate} — its cost and ` +
+          'accumulated depreciation have been cleared, so there is nothing left to depreciate.'
+      );
+    }
 
     // Idempotency guard. The UI disables the button once `lastDepYear` is set,
     // but the API must enforce it too — otherwise a repeat POST silently

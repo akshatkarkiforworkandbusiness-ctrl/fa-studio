@@ -64,6 +64,8 @@ export function InvoicesBillsView({ invoices, accounts, onCreateDoc }: InvoicesB
       });
       setCounterparty('');
       setNumber(type === 'INVOICE' ? `INV-2025-${Math.floor(510 + Math.random() * 400)}` : `BILL-${Math.floor(900 + Math.random() * 99)}`);
+    } catch {
+      // The shell has already surfaced the reason to the user.
     } finally {
       setBusy(false);
     }

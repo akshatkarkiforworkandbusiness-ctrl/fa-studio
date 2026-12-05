@@ -7,6 +7,7 @@ import {
   accountCodeSet,
   assertAccountCodes,
   assertControlAccounts,
+  assertYearOpen,
   guard,
   loadOwnedCompany,
   RuleError
@@ -37,6 +38,10 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
     const body = await req.json();
     const parsed = JournalSchema.safeParse(body);
     if (!parsed.success) throw new RuleError(400, 'Invalid journal payload.');
+
+    // A closed year accepts no further postings — otherwise the closing entry
+    // would be undone by whatever was posted after it.
+    await assertYearOpen(company);
 
     const check = validateJournalBalance(parsed.data.lines);
     if (!check.valid) throw new RuleError(400, check.error ?? 'Journal does not balance.');

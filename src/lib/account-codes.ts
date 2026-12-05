@@ -33,7 +33,17 @@ export const ACCT = {
   /** Default expense code for uncoded bank debits. */
   BANK_CHARGES: '5500',
   /** Default income code for uncoded bank credits. */
-  DEFAULT_INCOME: '4100'
+  DEFAULT_INCOME: '4100',
+  /** Contra current asset carrying the IFRS 9 expected-credit-loss allowance. */
+  RECEIVABLES_ALLOWANCE: '1290',
+  /** Holds a difference until the error that caused it is found and cleared. */
+  SUSPENSE: '1900',
+  /** Equity reserve accumulated in other comprehensive income (IAS 16.41). */
+  REVALUATION_SURPLUS: '3200',
+  /** Gain or loss on disposal of a non-current asset (IAS 16.68). */
+  DISPOSAL_GAIN_LOSS: '4900',
+  /** Bad-debt charge against the allowance, and IAS 2 inventory write-downs. */
+  IMPAIRMENT_EXPENSE: '5800'
 } as const;
 
 export type AccountCode = (typeof ACCT)[keyof typeof ACCT];

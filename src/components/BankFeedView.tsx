@@ -25,6 +25,8 @@ export function BankFeedView({ bankTransactions, invoices, accounts, onReconcile
     setBusyId(txId);
     try {
       await onReconcile({ bankTxId: txId, mode, docId, accountCode });
+    } catch {
+      // The shell has already surfaced the reason to the user.
     } finally {
       setBusyId(null);
     }

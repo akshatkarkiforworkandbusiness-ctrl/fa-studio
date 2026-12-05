@@ -8,6 +8,7 @@ import {
   amountsMatch,
   assertAccountCodes,
   assertControlAccounts,
+  assertYearOpen,
   guard,
   loadOwnedCompany,
   RuleError,
@@ -34,6 +35,8 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
     const body = await req.json();
     const parsed = ReconcileSchema.safeParse(body);
     if (!parsed.success) throw new RuleError(400, 'Invalid bank reconciliation payload.');
+
+    await assertYearOpen(company);
 
     const available = accountCodeSet(company.accounts);
     assertControlAccounts(available);

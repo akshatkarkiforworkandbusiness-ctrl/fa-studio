@@ -48,6 +48,13 @@ export interface FinancialStatements {
   investIncome: number;
   profitBeforeFinancing: number;
   financeCosts: number;
+  /**
+   * Gains and expenses outside operating profit and investing income —
+   * chiefly the gain or loss on disposal of a non-current asset (IAS 16.68).
+   * Shown as its own IFRS 18 category so a disposal does not inflate gross
+   * profit, while still reaching profit for the period.
+   */
+  otherIncome: number;
   /** IFRS 18: profit before income taxes. */
   profitBeforeIncomeTax: number;
   /** IFRS 18: income tax expense for the period. */
@@ -61,6 +68,8 @@ export interface FinancialStatements {
   shareCapital: number;
   retainedEarningsOpen: number;
   retainedEarningsClose: number;
+  /** IAS 16.41 reserve accumulated in other comprehensive income. */
+  revaluationSurplus: number;
   totalEquity: number;
   nonCurrentLiabilities: Array<{ code: string; name: string; amount: number }>;
   totalNCL: number;
@@ -125,8 +134,40 @@ export function validateJournalBalance(lines: JournalLineInput[]): { valid: bool
   return { valid: true, totalDr, totalCr };
 }
 
-export function computeGeneralLedger(accounts: AccountDef[], journals: JournalEntryRecord[]): Record<string, ComputedAccount> {
+export interface LedgerOptions {
+  /**
+   * Leave year-end closing entries out of the balances.
+   *
+   * Closing relocates the period's result into retained earnings; it does not
+   * change it. The financial statements report performance *for the period*,
+   * so they are built from the ledger before closing — otherwise a closed year
+   * would show a nil profit and a nil cash flow. The statement of financial
+   * position is identical either way, because retained earnings is presented
+   * as the opening balance plus profit for the period.
+   */
+  excludeClosing?: boolean;
+}
+
+export function computeGeneralLedger(
+  accounts: AccountDef[],
+  journals: JournalEntryRecord[],
+  options: LedgerOptions = {}
+): Record<string, ComputedAccount> {
   const map: Record<string, ComputedAccount> = {};
+
+  // Closing entries are excluded from the reporting view, and so is the contra
+  // that reverses one: dropping the original while keeping its reversal would
+  // credit the result to retained earnings twice.
+  const excluded = new Set<string>();
+  if (options.excludeClosing) {
+    const closingIds = new Set(
+      journals.filter(j => j.sourceType === 'CLOSING').map(j => j.id)
+    );
+    for (const j of journals) {
+      if (j.sourceType === 'CLOSING') excluded.add(j.id);
+      else if (j.reversalOf && closingIds.has(j.reversalOf)) excluded.add(j.id);
+    }
+  }
 
   for (const acc of accounts) {
     const entries: ComputedAccount['entries'] = [];
@@ -148,6 +189,7 @@ export function computeGeneralLedger(accounts: AccountDef[], journals: JournalEn
   }
 
   for (const j of journals) {
+    if (excluded.has(j.id)) continue;
     for (const line of j.lines) {
       const target = map[line.accountCode];
       if (!target) {
@@ -173,10 +215,28 @@ export function computeGeneralLedger(accounts: AccountDef[], journals: JournalEn
     const net = Math.round((acc.totalDr - acc.totalCr) * 100) / 100;
     acc.closingDr = net > 0 ? net : 0;
     acc.closingCr = net < 0 ? Math.abs(net) : 0;
-    acc.balance = acc.normalSide === 'Dr' ? net : -net;
+    // `|| 0` normalises negative zero: a nil credit-balance account would
+    // otherwise report -0, which fails strict equality checks downstream.
+    acc.balance = (acc.normalSide === 'Dr' ? net : -net) || 0;
   }
 
   return map;
+}
+
+/** Sum an account's balance in its natural direction. */
+const safeSum = (s: number, a: ComputedAccount): number => s + a.balance;
+
+/**
+ * Amount at which a current-asset account is presented.
+ *
+ * The allowance for doubtful debts is a contra current asset: it carries a
+ * credit balance by nature, so its balance is presented as a *deduction*
+ * from assets rather than an addition. The statement of financial position
+ * and the working-capital walk in the cash flow statement must agree on
+ * that, so they share this one helper instead of each guessing.
+ */
+export function currentAssetAmount(a: { subtype: string; balance: number }): number {
+  return (a.subtype === 'CA_Contra' ? -a.balance : a.balance) || 0;
 }
 
 export function computeFinancialStatements(ledger: Record<string, ComputedAccount>): FinancialStatements {
@@ -194,13 +254,17 @@ export function computeFinancialStatements(ledger: Record<string, ComputedAccoun
   const operatingProfit = grossProfit - totalOpex;
   const investIncome = all.filter(a => a.subtype === 'INV_INC').reduce((s, a) => s + a.balance, 0);
   const profitBeforeFinancing = operatingProfit + investIncome;
-  const financeCosts = all.filter(a => a.subtype === 'FIN').reduce((s, a) => s + a.balance, 0);
-  const profitBeforeIncomeTax = profitBeforeFinancing - financeCosts;
+  const financeCosts = all.filter(a => a.subtype === 'FIN').reduce(safeSum, 0);
+  // IFRS 18: other income and expenses sit outside operating profit and
+  // investing income, but inside profit before income taxes — a disposal gain
+  // is taxable, so it must be included before the tax category is struck.
+  const otherIncome = all.filter(a => a.subtype === 'OTHER').reduce(safeSum, 0);
+  const profitBeforeIncomeTax = profitBeforeFinancing - financeCosts + otherIncome;
   // IFRS 18 requires income tax to be presented as its own category between
   // profit before income taxes and profit for the period. Accounts with
   // subtype 'TAX' feed it; charts that carry no income tax account simply
   // report zero rather than omitting the category.
-  const incomeTaxExpense = all.filter(a => a.subtype === 'TAX').reduce((s, a) => s + a.balance, 0);
+  const incomeTaxExpense = all.filter(a => a.subtype === 'TAX').reduce(safeSum, 0);
   const netProfit = profitBeforeIncomeTax - incomeTaxExpense;
 
   // Pair NCA Cost accounts (1100 -> 1110, 1120 -> 1130)
@@ -219,15 +283,19 @@ export function computeFinancialStatements(ledger: Record<string, ComputedAccoun
   const totalNCA = nonCurrentAssets.reduce((s, a) => s + a.nbv, 0);
 
   const currentAssets = all
-    .filter(a => a.subtype === 'CA')
-    .map(a => ({ code: a.code, name: a.name, amount: a.balance }));
+    .filter(a => a.subtype === 'CA' || a.subtype === 'CA_Contra')
+    .map(a => ({ code: a.code, name: a.name, amount: currentAssetAmount(a) }));
   const totalCA = currentAssets.reduce((s, a) => s + a.amount, 0);
   const totalAssets = totalNCA + totalCA;
 
   const shareCapital = ledger['3000']?.balance ?? 0;
   const retainedEarningsOpen = ledger['3100']?.balance ?? 0;
   const retainedEarningsClose = retainedEarningsOpen + netProfit;
-  const totalEquity = shareCapital + retainedEarningsClose;
+  // Revaluation surplus is equity accumulated in other comprehensive income,
+  // not in retained earnings, so it is presented as its own component. Without
+  // it the equation would stop balancing the moment an asset is revalued.
+  const revaluationSurplus = all.filter(a => a.subtype === 'REVAL').reduce(safeSum, 0);
+  const totalEquity = shareCapital + retainedEarningsClose + revaluationSurplus;
 
   const nonCurrentLiabilities = all
     .filter(a => a.subtype === 'NCL')
@@ -256,6 +324,7 @@ export function computeFinancialStatements(ledger: Record<string, ComputedAccoun
     investIncome,
     profitBeforeFinancing,
     financeCosts,
+    otherIncome,
     profitBeforeIncomeTax,
     incomeTaxExpense,
     netProfit,
@@ -267,6 +336,7 @@ export function computeFinancialStatements(ledger: Record<string, ComputedAccoun
     shareCapital,
     retainedEarningsOpen,
     retainedEarningsClose,
+    revaluationSurplus,
     totalEquity,
     nonCurrentLiabilities,
     totalNCL,
@@ -533,17 +603,28 @@ export function computeCashFlowStatement(
   const movement = (a: ComputedAccount) => r2(a.balance - naturalOpening(a));
   const movementOf = (accounts: ComputedAccount[]) => r2(accounts.reduce((s, a) => s + movement(a), 0));
 
-  const isNonCashCA = (a: ComputedAccount) => a.subtype === 'CA' && !isCashAccount(a);
-  const receivables = all.filter(a => isNonCashCA(a) && /receiv/i.test(a.name));
+  // A contra current asset is presented as a deduction, so its movement runs
+  // the other way: an increase in the allowance reduces assets, and the
+  // working-capital walk must see that reduction rather than a phantom rise.
+  const assetMovement = (a: ComputedAccount) => {
+    const m = movement(a);
+    return a.subtype === 'CA_Contra' ? -m : m;
+  };
+  const assetMovementOf = (accounts: ComputedAccount[]) =>
+    r2(accounts.reduce((s, a) => s + assetMovement(a), 0));
+
+  const isNonCashCA = (a: ComputedAccount) =>
+    (a.subtype === 'CA' || a.subtype === 'CA_Contra') && !isCashAccount(a);
+  const receivables = all.filter(a => isNonCashCA(a) && /receiv|allowance|doubtful/i.test(a.name));
   const inventory = all.filter(a => isNonCashCA(a) && /inventor/i.test(a.name));
-  const otherCA = all.filter(a => isNonCashCA(a) && !/receiv|inventor/i.test(a.name));
+  const otherCA = all.filter(a => isNonCashCA(a) && !/receiv|allowance|doubtful|inventor/i.test(a.name));
   const payables = all.filter(a => a.subtype === 'CL' && /^trade payabl/i.test(a.name));
   const otherCL = all.filter(a => a.subtype === 'CL' && !/^trade payabl/i.test(a.name));
 
   // A rise in a current asset ties cash up; a rise in a current liability
   // releases it.
   const workingCapital = r2(
-    -movementOf(receivables) - movementOf(inventory) - movementOf(otherCA) +
+    -assetMovementOf(receivables) - assetMovementOf(inventory) - assetMovementOf(otherCA) +
     movementOf(payables) + movementOf(otherCL)
   );
   const depreciation = r2(ledger[ACCT.DEPRECIATION_EXPENSE]?.balance ?? 0);
@@ -557,9 +638,9 @@ export function computeCashFlowStatement(
   }
 
   const wcMovements: Array<[string, number]> = [
-    ['(Increase)/decrease in trade receivables', r2(-movementOf(receivables))],
-    ['(Increase)/decrease in inventory', r2(-movementOf(inventory))],
-    ['(Increase)/decrease in other current assets', r2(-movementOf(otherCA))],
+    ['(Increase)/decrease in trade receivables', r2(-assetMovementOf(receivables))],
+    ['(Increase)/decrease in inventory', r2(-assetMovementOf(inventory))],
+    ['(Increase)/decrease in other current assets', r2(-assetMovementOf(otherCA))],
     ['Increase/(decrease) in trade payables', r2(movementOf(payables))],
     ['Increase/(decrease) in other current liabilities', r2(movementOf(otherCL))]
   ];

@@ -64,6 +64,11 @@ export function FinancialStatementsView({
           {mode === 'ifrs18' && <div className="text-[11px] font-bold uppercase text-amber-700 pt-2">Financing Category</div>}
           <div className="flex justify-between pl-4 text-slate-600"><span>Finance Costs</span><span>{fmt(-statements.financeCosts)}</span></div>
 
+          {mode === 'ifrs18' && <div className="text-[11px] font-bold uppercase text-teal-700 pt-2">Other Income / (Expenses)</div>}
+          <div className="flex justify-between pl-4 text-slate-600">
+            <span>Gain / (Loss) on Disposal of Assets</span><span>{fmt(statements.otherIncome)}</span>
+          </div>
+
           <div className="flex justify-between font-bold text-slate-900 pt-1 border-t border-slate-200">
             <span>Profit Before Income Taxes</span><span>{fmt(statements.profitBeforeIncomeTax)}</span>
           </div>
@@ -103,6 +108,11 @@ export function FinancialStatementsView({
           <div className="text-[11px] font-bold uppercase text-slate-500 pt-2">Equity &amp; Liabilities</div>
           <div className="flex justify-between pl-4"><span>Ordinary Share Capital</span><span>{fmt(statements.shareCapital)}</span></div>
           <div className="flex justify-between pl-4"><span>Retained Earnings (Closing)</span><span>{fmt(statements.retainedEarningsClose)}</span></div>
+          <div className="flex justify-between pl-4" title="Revaluation surplus accumulated in other comprehensive income (IAS 16.41). Not part of profit for the period.">
+            <span className="text-slate-700">Revaluation Surplus (OCI)</span>
+            <span className={statements.revaluationSurplus < 0 ? 'text-rose-700' : 'text-slate-700'}>{fmt(statements.revaluationSurplus)}</span>
+          </div>
+          <div className="flex justify-between font-bold text-slate-900 pt-1 border-t border-slate-200"><span>Total Equity</span><span>{fmt(statements.totalEquity)}</span></div>
           <div className="flex justify-between pl-4"><span>Non-Current Liabilities</span><span>{fmt(statements.totalNCL)}</span></div>
           <div className="flex justify-between pl-4"><span>Current Liabilities</span><span>{fmt(statements.totalCL)}</span></div>
           <div className="flex justify-between font-extrabold text-sm text-brand-800 py-1.5 px-2 rounded bg-brand-50/50 border-y border-brand-200">

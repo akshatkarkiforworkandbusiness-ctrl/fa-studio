@@ -7,6 +7,7 @@ import {
   accountCodeSet,
   assertAccountCodes,
   assertControlAccounts,
+  assertYearOpen,
   guard,
   loadOwnedCompany,
   RuleError,
@@ -37,6 +38,8 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
     const body = await req.json();
     const parsed = InvoiceSchema.safeParse(body);
     if (!parsed.success) throw new RuleError(400, 'Invalid invoice/bill data.');
+
+    await assertYearOpen(company);
 
     const { type, number, counterparty, issueDate, dueDate, netAmount, taxRate, accountCode } = parsed.data;
 

@@ -1,6 +1,12 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from './prisma';
 import { REQUIRED_CONTROL_CODES } from './account-codes';
+import {
+  computeGeneralLedger,
+  type AccountDef,
+  type ComputedAccount,
+  type JournalEntryRecord
+} from './accounting-engine';
 
 /**
  * A failure that is the caller's fault (bad payload, unknown account),
@@ -106,6 +112,73 @@ export function toNum(value: unknown): number {
 /** Round to 2 decimal places — the single source of truth for money math. */
 export function round2(n: number): number {
   return Math.round((n + Number.EPSILON) * 100) / 100;
+}
+
+/**
+ * Reject a posting once the year-end closing entry has been posted.
+ *
+ * The lock is derived rather than stored: the closing entry *is* the fact
+ * that the year is closed, so there is no second flag that can disagree with
+ * it, and reversing that one entry reopens the year. The reverse route
+ * deliberately does not call this — undoing the close is how you reopen.
+ */
+export async function assertYearOpen(company: { id: string; fiscalYearEnd: string }): Promise<void> {
+  const closed = await prisma.journalEntry.findFirst({
+    where: { companyId: company.id, sourceType: 'CLOSING', reversedBy: null },
+    select: { id: true }
+  });
+  if (closed) {
+    throw new RuleError(
+      409,
+      `FY ${company.fiscalYearEnd.slice(0, 4)} is closed. ` +
+        'Reverse the year-end closing entry to reopen it before posting.'
+    );
+  }
+}
+
+/**
+ * Load a company's chart, journals and computed ledger server-side.
+ *
+ * Routes that strike a balance — closing the year, disposing of an asset —
+ * must read the actual stored ledger rather than trust a figure sent by the
+ * browser, so this is the one place that builds it.
+ */
+export async function loadCompanyLedger(companyId: string): Promise<{
+  accountDefs: AccountDef[];
+  records: JournalEntryRecord[];
+  ledger: Record<string, ComputedAccount>;
+}> {
+  const [accounts, journals] = await Promise.all([
+    prisma.ledgerAccount.findMany({ where: { companyId } }),
+    prisma.journalEntry.findMany({ where: { companyId }, include: { lines: true } })
+  ]);
+
+  const accountDefs: AccountDef[] = accounts.map(a => ({
+    code: a.code,
+    name: a.name,
+    category: a.category as AccountDef['category'],
+    subtype: a.subtype,
+    normalSide: a.normalSide as AccountDef['normalSide'],
+    openingDr: toNum(a.openingDr),
+    openingCr: toNum(a.openingCr)
+  }));
+
+  const records: JournalEntryRecord[] = journals.map(j => ({
+    id: j.id,
+    reference: j.reference,
+    date: j.date,
+    description: j.description,
+    sourceType: j.sourceType,
+    reversedBy: j.reversedBy,
+    reversalOf: j.reversalOf,
+    lines: j.lines.map(l => ({
+      accountCode: l.accountCode,
+      debit: toNum(l.debit),
+      credit: toNum(l.credit)
+    }))
+  }));
+
+  return { accountDefs, records, ledger: computeGeneralLedger(accountDefs, records) };
 }
 
 /** True when two money amounts agree to within one cent. */

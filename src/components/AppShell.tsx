@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   LayoutDashboard, Briefcase, Landmark, FileText, HardDrive, BookOpen, BarChart3,
-  GraduationCap, ClipboardCheck, LogIn, LogOut, Building2, Menu
+  GraduationCap, ClipboardCheck, LogIn, LogOut, Building2, Menu, CalendarClock
 } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
 import { AuthModal, type AuthUser } from './AuthModal';
@@ -14,12 +14,20 @@ import { InvoicesBillsView, type InvoiceRecord } from './InvoicesBillsView';
 import { FixedAssetsView, type FixedAssetRecord } from './FixedAssetsView';
 import { LedgerWorkbenchView } from './LedgerWorkbenchView';
 import { FinancialStatementsView } from './FinancialStatementsView';
+import { PeriodEndView } from './PeriodEndView';
 import { StudyExamView } from './StudyExamView';
 import {
   computeGeneralLedger, computeFinancialStatements, computeCashFlowStatement,
   calculateAnnualDepreciation,
   type AccountDef, type BankFeedItem, type JournalEntryRecord
 } from '@/lib/accounting-engine';
+import {
+  buildClosingJournal,
+  buildDisposalJournal,
+  buildRevaluationJournal,
+  isYearClosed,
+  type JournalDraft
+} from '@/lib/period-end';
 import { MULTI_COMPANY_SCENARIOS } from '@/lib/scenarios';
 import { ACCT } from '@/lib/account-codes';
 import { INTERNSHIP_MISSIONS, evaluateMissionSteps, type MissionStep } from '@/lib/internship-missions';
@@ -35,6 +43,7 @@ interface CompanyWorkspace {
   invoices: InvoiceRecord[];
   bankTransactions: BankFeedItem[];
   fixedAssets: FixedAssetRecord[];
+  fiscalYearEnd: string;
 }
 
 function buildGuestWorkspaces(): CompanyWorkspace[] {
@@ -48,7 +57,8 @@ function buildGuestWorkspaces(): CompanyWorkspace[] {
     journals: [],
     invoices: s.invoices.map((inv, i) => ({ ...inv, id: `inv-${idx}-${i}` })),
     bankTransactions: s.bankTransactions.map((tx, i) => ({ ...tx, id: `btx-${idx}-${i}` })),
-    fixedAssets: s.fixedAssets.map((fa, i) => ({ ...fa, id: `fa-${idx}-${i}`, lastDepYear: null }))
+    fixedAssets: s.fixedAssets.map((fa, i) => ({ ...fa, id: `fa-${idx}-${i}`, lastDepYear: null })),
+    fiscalYearEnd: s.fiscalYearEnd
   }));
 }
 
@@ -108,10 +118,20 @@ export function AppShell() {
 
   const activeCompany = companies.find(c => c.id === activeCompanyId) || companies[0];
   const ledger = useMemo(() => computeGeneralLedger(activeCompany.accounts, activeCompany.journals), [activeCompany]);
-  const statements = useMemo(() => computeFinancialStatements(ledger), [ledger]);
+  const closed = useMemo(() => isYearClosed(activeCompany.journals), [activeCompany.journals]);
+
+  // The statements report performance *for the period*, so they are struck
+  // from the ledger before closing: a closed year would otherwise show nil
+  // profit and a nil cash flow. The workbench ledger above stays complete so
+  // the post-closing trial balance is visible where it belongs.
+  const reportingLedger = useMemo(
+    () => computeGeneralLedger(activeCompany.accounts, activeCompany.journals, { excludeClosing: true }),
+    [activeCompany]
+  );
+  const statements = useMemo(() => computeFinancialStatements(reportingLedger), [reportingLedger]);
   const cashFlow = useMemo(
-    () => computeCashFlowStatement(ledger, activeCompany.journals, statements),
-    [ledger, activeCompany.journals, statements]
+    () => computeCashFlowStatement(reportingLedger, activeCompany.journals, statements),
+    [reportingLedger, activeCompany.journals, statements]
   );
 
   const activeMission = INTERNSHIP_MISSIONS[activeCompany.slug] || INTERNSHIP_MISSIONS['meridian-retail'];
@@ -142,7 +162,15 @@ export function AppShell() {
         notify('Bank feed line reconciled & posted to General Ledger.');
         return;
       }
+      // A rejected reconciliation must stop here: falling through applied it
+      // locally anyway, so a posting the server had refused still reached the
+      // books on screen.
+      const data = await res.json().catch(() => null);
+      const message = data?.error || 'The bank line could not be reconciled.';
+      notify(message);
+      throw new Error(message);
     }
+    if (closed) throw new Error(closedError);
     setCompanies(prev => prev.map(c => {
       if (c.id !== activeCompany.id) return c;
       const tx = c.bankTransactions.find(t => t.id === payload.bankTxId);
@@ -189,7 +217,12 @@ export function AppShell() {
         notify(`${payload.type} ${payload.number} created & posted to GL.`);
         return;
       }
+      const data = await res.json().catch(() => null);
+      const message = data?.error || 'The document could not be saved.';
+      notify(message);
+      throw new Error(message);
     }
+    if (closed) throw new Error(closedError);
     const taxAmount = Math.round(payload.netAmount * (payload.taxRate / 100) * 100) / 100;
     const totalAmount = payload.netAmount + taxAmount;
     const newDoc: InvoiceRecord = { ...payload, id: `doc-${Date.now()}`, taxAmount, totalAmount, status: 'OPEN' };
@@ -220,7 +253,10 @@ export function AppShell() {
         notify('IAS 16 annual depreciation posted to General Ledger.');
         return;
       }
+      const depData = await res.json().catch(() => null);
+      throw new Error(depData?.error || 'Depreciation could not be posted.');
     }
+    if (closed) throw new Error(closedError);
     setCompanies(prev => prev.map(c => {
       if (c.id !== activeCompany.id) return c;
       const asset = c.fixedAssets.find(a => a.id === assetId);
@@ -244,6 +280,166 @@ export function AppShell() {
     notify('IAS 16 annual depreciation posted to General Ledger.');
   }
 
+  const fyLabel = `FY ${activeCompany.fiscalYearEnd.slice(0, 4)}`;
+  const closedError = `${fyLabel} is closed. Reverse CLOSE-${activeCompany.fiscalYearEnd} from Journals & Ledger to reopen it.`;
+
+  /** Turn a locally built draft into a guest journal record. */
+  function toJournalRecord(draft: JournalDraft): JournalEntryRecord {
+    return { id: `jrn-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, ...draft };
+  }
+
+  /**
+   * Post the year-end closing entry and lock the year.
+   *
+   * A signed-in company posts through the API, which builds the entry from
+   * the ledger it holds — a browser cannot choose the amount written into
+   * retained earnings. The guest sandbox runs the same builder locally.
+   */
+  async function handleCloseYear() {
+    if (closed) throw new Error(`${fyLabel} has already been closed.`);
+
+    if (user) {
+      const res = await fetch(`/api/companies/${activeCompany.id}/close`, { method: 'POST' });
+      if (!res.ok) {
+        const data = await res.json().catch(() => null);
+        throw new Error(data?.error || 'The year could not be closed.');
+      }
+      await syncFromServer();
+      notify(`${fyLabel} closed — postings are now locked.`);
+      return;
+    }
+
+    const draft = buildClosingJournal(ledger, activeCompany.fiscalYearEnd);
+    if (!draft) throw new Error('There are no income or expense balances to close.');
+    setCompanies(prev =>
+      prev.map(c => (c.id === activeCompany.id ? { ...c, journals: [toJournalRecord(draft), ...c.journals] } : c))
+    );
+    notify(`${fyLabel} closed — postings are now locked.`);
+  }
+
+  /** Derecognise an asset on disposal (IAS 16.67–71). */
+  async function handleDisposeAsset(input: { assetId: string; date: string; proceeds: number }) {
+    const asset = activeCompany.fixedAssets.find(a => a.id === input.assetId);
+    if (!asset) throw new Error('Fixed asset not found.');
+    if (asset.disposalDate) throw new Error(`${asset.assetTag} was already disposed of on ${asset.disposalDate}.`);
+    if (closed) throw new Error(closedError);
+
+    if (user) {
+      const res = await fetch(`/api/companies/${activeCompany.id}/assets/dispose`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(input)
+      });
+      if (res.ok) {
+        await syncFromServer();
+        notify(`${asset.assetTag} disposed — proceeds posted to the bank.`);
+        return;
+      }
+      const data = await res.json().catch(() => null);
+      throw new Error(data?.error || 'The asset could not be disposed of.');
+    }
+
+    const disposal = buildDisposalJournal({
+      cost: asset.cost,
+      accumulatedDep: asset.accumulatedDep,
+      proceeds: input.proceeds,
+      costAccount: asset.costAccount,
+      accumAccount: asset.accumAccount,
+      gainLossAccount: ACCT.DISPOSAL_GAIN_LOSS,
+      cashAccount: ACCT.CASH
+    });
+
+    setCompanies(prev =>
+      prev.map(c => {
+        if (c.id !== activeCompany.id) return c;
+        return {
+          ...c,
+          fixedAssets: c.fixedAssets.map(a =>
+            a.id === input.assetId
+              ? { ...a, cost: 0, accumulatedDep: 0, disposalDate: input.date, disposalProceeds: input.proceeds }
+              : a
+          ),
+          journals: [
+            toJournalRecord({
+              reference: `DISP-${asset.assetTag}`.slice(0, 40),
+              date: input.date,
+              description:
+                `Disposal of ${asset.name} — proceeds ${input.proceeds.toFixed(2)}, ` +
+                (disposal.gainOrLoss >= 0 ? 'gain' : 'loss') +
+                ` ${Math.abs(disposal.gainOrLoss).toFixed(2)}`,
+              sourceType: 'DISPOSAL',
+              lines: disposal.lines
+            }),
+            ...c.journals
+          ]
+        };
+      })
+    );
+    notify(`${asset.assetTag} disposed — proceeds posted to the bank.`);
+  }
+
+  /** Restate an asset to fair value (IAS 16.41). */
+  async function handleRevalueAsset(input: { assetId: string; date: string; fairValue: number }) {
+    const asset = activeCompany.fixedAssets.find(a => a.id === input.assetId);
+    if (!asset) throw new Error('Fixed asset not found.');
+    if (asset.disposalDate) throw new Error(`${asset.assetTag} has been disposed of and cannot be revalued.`);
+    if (closed) throw new Error(closedError);
+
+    if (user) {
+      const res = await fetch(`/api/companies/${activeCompany.id}/assets/revalue`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(input)
+      });
+      if (res.ok) {
+        await syncFromServer();
+        notify(`${asset.assetTag} revalued — surplus or loss posted.`);
+        return;
+      }
+      const data = await res.json().catch(() => null);
+      throw new Error(data?.error || 'The asset could not be revalued.');
+    }
+
+    const revaluation = buildRevaluationJournal({
+      cost: asset.cost,
+      accumulatedDep: asset.accumulatedDep,
+      fairValue: input.fairValue,
+      costAccount: asset.costAccount,
+      accumAccount: asset.accumAccount,
+      surplusAccount: ACCT.REVALUATION_SURPLUS,
+      lossAccount: ACCT.DISPOSAL_GAIN_LOSS
+    });
+    if (revaluation.lines.length < 2) {
+      throw new Error('Net book value already equals fair value — nothing to revalue.');
+    }
+
+    setCompanies(prev =>
+      prev.map(c => {
+        if (c.id !== activeCompany.id) return c;
+        return {
+          ...c,
+          fixedAssets: c.fixedAssets.map(a =>
+            a.id === input.assetId ? { ...a, cost: input.fairValue, accumulatedDep: 0 } : a
+          ),
+          journals: [
+            toJournalRecord({
+              reference: `REVAL-${asset.assetTag}`.slice(0, 40),
+              date: input.date,
+              description:
+                `Revaluation of ${asset.name} from carrying amount ` +
+                `${revaluation.previousCarryingAmount.toFixed(2)} to fair value ` +
+                `${input.fairValue.toFixed(2)}`,
+              sourceType: 'REVALUATION',
+              lines: revaluation.lines
+            }),
+            ...c.journals
+          ]
+        };
+      })
+    );
+    notify(`${asset.assetTag} revalued — surplus or loss posted.`);
+  }
+
   async function handlePostJournal(payload: { reference: string; date: string; description: string; lines: Array<{ accountCode: string; debit: number; credit: number }> }) {
     if (user) {
       const res = await fetch(`/api/companies/${activeCompany.id}/journals`, {
@@ -256,7 +452,13 @@ export function AppShell() {
         notify('Journal posted to General Ledger.');
         return;
       }
+      // A rejected posting must stop here. Falling through to the guest path
+      // applied it locally anyway, so a journal the server had refused —
+      // unbalanced, unknown account, closed year — still reached the books.
+      const data = await res.json().catch(() => null);
+      throw new Error(data?.error || 'The journal was rejected.');
     }
+    if (closed) throw new Error(closedError);
     const newJ: JournalEntryRecord = { ...payload, id: `jrn-${Date.now()}`, sourceType: 'MANUAL' };
     setCompanies(prev => prev.map(c => c.id === activeCompany.id ? { ...c, journals: [newJ, ...c.journals] } : c));
     notify('Journal posted to General Ledger.');
@@ -414,6 +616,7 @@ export function AppShell() {
     { id: 'bank-feed', label: 'Bank Feed Match', icon: Landmark },
     { id: 'invoices', label: 'Invoices & Bills', icon: FileText },
     { id: 'assets', label: 'Fixed Assets (IAS 16)', icon: HardDrive },
+    { id: 'period-end', label: 'Period-End Close', icon: CalendarClock },
     { id: 'ledger', label: 'Journals & Ledger', icon: BookOpen },
     { id: 'statements', label: 'IFRS 18 Statements', icon: BarChart3 },
     { id: 'study', label: 'IFRS Study Hub', icon: GraduationCap },
@@ -569,6 +772,19 @@ export function AppShell() {
             <FixedAssetsView
               assets={activeCompany.fixedAssets}
               onRunDepreciation={handleRunDepreciation}
+              onDispose={handleDisposeAsset}
+              onRevalue={handleRevalueAsset}
+            />
+          )}
+          {activeTab === 'period-end' && (
+            <PeriodEndView
+              accounts={activeCompany.accounts}
+              ledger={ledger}
+              statements={statements}
+              fiscalYearEnd={activeCompany.fiscalYearEnd}
+              closed={closed}
+              onPostJournal={handlePostJournal}
+              onCloseYear={handleCloseYear}
             />
           )}
           {activeTab === 'ledger' && (

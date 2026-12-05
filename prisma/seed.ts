@@ -1,6 +1,6 @@
 import { PrismaClient } from '@prisma/client';
 import { hashPassword } from '../src/lib/auth';
-import { MULTI_COMPANY_SCENARIOS } from '../src/lib/scenarios';
+import { MULTI_COMPANY_SCENARIOS, type ScenarioSeed } from '../src/lib/scenarios';
 
 const prisma = new PrismaClient();
 
@@ -9,7 +9,10 @@ export async function provisionUserScenarios(userId: string) {
     const existing = await prisma.companyScenario.findUnique({
       where: { userId_slug: { userId, slug: s.slug } }
     });
-    if (existing) continue;
+    if (existing) {
+      await backfillMissingAccounts(existing.id, s);
+      continue;
+    }
 
     await prisma.companyScenario.create({
       data: {
@@ -27,6 +30,29 @@ export async function provisionUserScenarios(userId: string) {
       }
     });
   }
+}
+
+/**
+ * Add any chart-of-accounts entries introduced since the company was seeded.
+ *
+ * New features post to accounts (the loss allowance, revaluation surplus,
+ * suspense) that did not exist when earlier companies were created. Without
+ * this, a company seeded before the change would fail every posting with
+ * "unknown account code". The additions carry nil opening balances, so the
+ * trial balance is unchanged by them.
+ */
+async function backfillMissingAccounts(companyId: string, scenario: ScenarioSeed) {
+  const existing = await prisma.ledgerAccount.findMany({
+    where: { companyId },
+    select: { code: true }
+  });
+  const have = new Set(existing.map(a => a.code));
+  const missing = scenario.accounts.filter(a => !have.has(a.code));
+  if (missing.length === 0) return;
+
+  await prisma.ledgerAccount.createMany({
+    data: missing.map(a => ({ companyId, ...a }))
+  });
 }
 
 async function main() {
