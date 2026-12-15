@@ -3,7 +3,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   LayoutDashboard, Briefcase, Landmark, FileText, HardDrive, BookOpen, BarChart3,
-  GraduationCap, ClipboardCheck, LogIn, LogOut, Building2, Menu, CalendarClock
+  GraduationCap, ClipboardCheck, LogIn, LogOut, Building2, Menu, CalendarClock,
+  Receipt, Lightbulb
 } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
 import { AuthModal, type AuthUser } from './AuthModal';
@@ -15,6 +16,8 @@ import { FixedAssetsView, type FixedAssetRecord } from './FixedAssetsView';
 import { LedgerWorkbenchView } from './LedgerWorkbenchView';
 import { FinancialStatementsView } from './FinancialStatementsView';
 import { PeriodEndView } from './PeriodEndView';
+import { RevenueContractView } from './RevenueContractView';
+import { IntangibleAssetsView } from './IntangibleAssetsView';
 import { StudyExamView } from './StudyExamView';
 import {
   computeGeneralLedger, computeFinancialStatements, computeCashFlowStatement,
@@ -139,6 +142,7 @@ export function AppShell() {
     () =>
       evaluateMissionSteps({
         slug: activeCompany.slug,
+        accounts: activeCompany.accounts,
         journals: activeCompany.journals,
         bankTransactions: activeCompany.bankTransactions,
         invoices: activeCompany.invoices,
@@ -617,6 +621,8 @@ export function AppShell() {
     { id: 'invoices', label: 'Invoices & Bills', icon: FileText },
     { id: 'assets', label: 'Fixed Assets (IAS 16)', icon: HardDrive },
     { id: 'period-end', label: 'Period-End Close', icon: CalendarClock },
+    { id: 'revenue', label: 'IFRS 15 Revenue', icon: Receipt },
+    { id: 'intangibles', label: 'IAS 38 Intangibles', icon: Lightbulb },
     { id: 'ledger', label: 'Journals & Ledger', icon: BookOpen },
     { id: 'statements', label: 'IFRS 18 Statements', icon: BarChart3 },
     { id: 'study', label: 'IFRS Study Hub', icon: GraduationCap },
@@ -785,6 +791,18 @@ export function AppShell() {
               closed={closed}
               onPostJournal={handlePostJournal}
               onCloseYear={handleCloseYear}
+            />
+          )}
+          {activeTab === 'revenue' && (
+            <RevenueContractView
+              accounts={activeCompany.accounts}
+              onPostJournal={handlePostJournal}
+            />
+          )}
+          {activeTab === 'intangibles' && (
+            <IntangibleAssetsView
+              accounts={activeCompany.accounts}
+              onPostJournal={handlePostJournal}
             />
           )}
           {activeTab === 'ledger' && (
