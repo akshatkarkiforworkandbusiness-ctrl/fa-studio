@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   LayoutDashboard, Briefcase, Landmark, FileText, HardDrive, BookOpen, BarChart3,
   GraduationCap, ClipboardCheck, LogIn, LogOut, Building2, Menu, CalendarClock,
-  Receipt, Lightbulb
+  Receipt, Lightbulb, Link2
 } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
 import { AuthModal, type AuthUser } from './AuthModal';
@@ -18,6 +18,7 @@ import { FinancialStatementsView } from './FinancialStatementsView';
 import { PeriodEndView } from './PeriodEndView';
 import { RevenueContractView } from './RevenueContractView';
 import { IntangibleAssetsView } from './IntangibleAssetsView';
+import { ControlsView } from './ControlsView';
 import { StudyExamView } from './StudyExamView';
 import {
   computeGeneralLedger, computeFinancialStatements, computeCashFlowStatement,
@@ -232,7 +233,11 @@ export function AppShell() {
     const newDoc: InvoiceRecord = { ...payload, id: `doc-${Date.now()}`, taxAmount, totalAmount, status: 'OPEN' };
     const lines = payload.type === 'INVOICE'
       ? [{ accountCode: '1210', debit: totalAmount, credit: 0 }, { accountCode: payload.accountCode, debit: 0, credit: payload.netAmount }, ...(taxAmount > 0 ? [{ accountCode: '2110', debit: 0, credit: taxAmount }] : [])]
-      : [{ accountCode: payload.accountCode, debit: payload.netAmount, credit: 0 }, ...(taxAmount > 0 ? [{ accountCode: '2110', debit: taxAmount, credit: 0 }] : []), { accountCode: '2100', debit: 0, credit: totalAmount }];
+      // Input tax on a supplier bill is not recoverable under US sales tax,
+      // unlike VAT, so it is capitalised into the expense. Debiting 2110 here
+      // — as this guest path used to — claims a credit the USD ledger never
+      // earns, and put the two paths of the same button out by the tax amount.
+      : [{ accountCode: payload.accountCode, debit: totalAmount, credit: 0 }, { accountCode: '2100', debit: 0, credit: totalAmount }];
     const newJournal: JournalEntryRecord = {
       id: `jrn-${Date.now()}`,
       reference: payload.number,
@@ -625,6 +630,7 @@ export function AppShell() {
     { id: 'intangibles', label: 'IAS 38 Intangibles', icon: Lightbulb },
     { id: 'ledger', label: 'Journals & Ledger', icon: BookOpen },
     { id: 'statements', label: 'IFRS 18 Statements', icon: BarChart3 },
+    { id: 'controls', label: 'Controls & Suspense', icon: Link2 },
     { id: 'study', label: 'IFRS Study Hub', icon: GraduationCap },
     { id: 'exam', label: 'ACCA FA CBE Exam', icon: ClipboardCheck }
   ];
@@ -812,6 +818,14 @@ export function AppShell() {
               journals={activeCompany.journals}
               onPostJournal={handlePostJournal}
               onReverseJournal={handleReverseJournal}
+            />
+          )}
+          {activeTab === 'controls' && (
+            <ControlsView
+              accounts={activeCompany.accounts}
+              ledger={ledger}
+              invoices={activeCompany.invoices}
+              journals={activeCompany.journals}
             />
           )}
           {activeTab === 'statements' && (

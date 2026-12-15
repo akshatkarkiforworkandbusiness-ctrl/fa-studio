@@ -14,7 +14,7 @@
     "db:push": "prisma db push",
     "db:seed": "tsx prisma/seed.ts",
     "db:studio": "prisma studio",
-    "test": "node --import tsx --test src/lib/__tests__/accounting-engine.test.ts src/lib/__tests__/period-end.test.ts src/lib/__tests__/ifrs15.test.ts src/lib/__tests__/ias38.test.ts src/lib/__tests__/missions.test.ts"
+    "test": "node --import tsx --test src/lib/__tests__/accounting-engine.test.ts src/lib/__tests__/period-end.test.ts src/lib/__tests__/ifrs15.test.ts src/lib/__tests__/ias38.test.ts src/lib/__tests__/missions.test.ts src/lib/__tests__/controls.test.ts"
   },
   "dependencies": {
     "@prisma/client": "^6.2.1",

@@ -1,7 +1,7 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
-import { ExternalLink, CheckCircle2, Award, Loader2 } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { ExternalLink, CheckCircle2, Award, Loader2, Timer } from 'lucide-react';
 import { IFRS_STANDARDS, JURISDICTION_NOTES } from '@/lib/curriculum';
 
 interface SectionAQuestion {
@@ -56,6 +56,25 @@ interface StudyExamViewProps {
   ) => Promise<ExamResult>;
 }
 
+/**
+ * The official paper is a two-hour CBE, so the clock is two hours. It is
+ * armed by an explicit start rather than on load: a student who opens the
+ * tab, makes coffee and comes back should not have burned ten minutes of a
+ * timed attempt before reading the first question.
+ */
+const EXAM_DURATION_SECONDS = 2 * 60 * 60;
+
+/** Two hours, shown the way a CBE clock shows it. */
+const formatClock = (totalSeconds: number) => {
+  const safe = Math.max(0, totalSeconds);
+  const hours = Math.floor(safe / 3600);
+  const minutes = Math.floor((safe % 3600) / 60);
+  const seconds = safe % 60;
+  const mm = String(minutes).padStart(2, '0');
+  const ss = String(seconds).padStart(2, '0');
+  return hours > 0 ? `${hours}:${mm}:${ss}` : `${mm}:${ss}`;
+};
+
 export function StudyExamView({ mode, completedTopics, onToggleTopic, onSubmitExam }: StudyExamViewProps) {
   const [answersA, setAnswersA] = useState<Record<string, number>>({});
   const [answersB, setAnswersB] = useState<Record<string, string>>({});
@@ -64,6 +83,52 @@ export function StudyExamView({ mode, completedTopics, onToggleTopic, onSubmitEx
   const [paper, setPaper] = useState<ExamPaper | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  const [started, setStarted] = useState(false);
+  const [timeLeft, setTimeLeft] = useState(EXAM_DURATION_SECONDS);
+  const [expired, setExpired] = useState(false);
+  const gradeRef = useRef<(() => void) | null>(null);
+  // One automatic submission per attempt. Without this, a submit that fails
+  // would leave `result` null, `submitting` false and `expired` true, and the
+  // effect below would fire again on the next render — grading in a loop.
+  const autoSubmittedRef = useRef(false);
+
+  async function grade() {
+    setSubmitting(true);
+    try {
+      const res = await onSubmitExam(answersA, answersB);
+      setResult(res);
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  gradeRef.current = grade;
+
+  // Ticking clock. Paused once the paper has been graded, because a result
+  // already on screen means the attempt is over and the countdown would only
+  // be counting down to a resubmit the student cannot make.
+  useEffect(() => {
+    if (!started || expired || result) return;
+    const timer = setInterval(() => setTimeLeft(t => Math.max(0, t - 1)), 1000);
+    return () => clearInterval(timer);
+  }, [started, expired, result]);
+
+  // Expiry is derived from the clock rather than fired from inside it: a
+  // state update inside a setState updater can run twice under StrictMode,
+  // and submitting an exam twice is not idempotent.
+  useEffect(() => {
+    if (started && timeLeft <= 0 && !expired) setExpired(true);
+  }, [started, timeLeft, expired]);
+
+  // Time is up: hand in whatever has been answered. The guard on `result`
+  // keeps this to a single submission, and the ref stops a failed submission
+  // from retrying itself forever.
+  useEffect(() => {
+    if (!expired || result || submitting || autoSubmittedRef.current) return;
+    autoSubmittedRef.current = true;
+    gradeRef.current?.();
+  }, [expired, result, submitting]);
 
   // The question bank lives server-side; only the stripped copy (no answers,
   // no worked solutions) is fetched here.
@@ -189,16 +254,6 @@ export function StudyExamView({ mode, completedTopics, onToggleTopic, onSubmitEx
     );
   }
 
-  async function grade() {
-    setSubmitting(true);
-    try {
-      const res = await onSubmitExam(answersA, answersB);
-      setResult(res);
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
   const solutionA = new Map((result?.solutions?.sectionA ?? []).map(s => [s.id, s]));
   const solutionB = new Map((result?.solutions?.sectionB ?? []).map(s => [s.id, s]));
 
@@ -214,10 +269,23 @@ export function StudyExamView({ mode, completedTopics, onToggleTopic, onSubmitEx
             <button type="button" onClick={() => setExamSec('A')} className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${examSec === 'A' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'}`}>Section A (70m)</button>
             <button type="button" onClick={() => setExamSec('B')} className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${examSec === 'B' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'}`}>Section B MTQ (30m)</button>
           </div>
+          {started && !result && (
+            <span
+              role="timer"
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold tabular-nums ${
+                timeLeft <= 300
+                  ? 'border-rose-300 bg-rose-50 text-rose-700'
+                  : 'border-slate-200 bg-white text-slate-800'
+              }`}
+            >
+              <Timer className="w-4 h-4" aria-hidden="true" />
+              {formatClock(timeLeft)}
+            </span>
+          )}
           <button
             type="button"
             onClick={grade}
-            disabled={!paper || submitting}
+            disabled={!paper || !started || submitting}
             className="px-4 py-2 rounded-xl bg-brand-700 hover:bg-brand-800 text-white text-xs font-semibold shadow-xs disabled:opacity-60"
           >
             {submitting ? 'Grading…' : 'Submit & Grade'}
@@ -237,6 +305,52 @@ export function StudyExamView({ mode, completedTopics, onToggleTopic, onSubmitEx
         </div>
       )}
 
+      {paper && !started && !result && (
+        <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs space-y-4">
+          <div className="flex items-start gap-3">
+            <span className="mt-0.5 inline-flex items-center justify-center w-8 h-8 rounded-lg bg-brand-50 text-brand-700 shrink-0">
+              <Timer className="w-4 h-4" aria-hidden="true" />
+            </span>
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">Timed attempt — two hours</h3>
+              <p className="text-xs text-slate-600 leading-relaxed mt-1 max-w-2xl">
+                The clock starts when you press begin, and at zero the paper submits itself with
+                whatever has been answered. Nothing is graded until then, so taking a break between
+                questions costs time but not marks.
+              </p>
+            </div>
+          </div>
+
+          <dl className="grid gap-3 sm:grid-cols-3">
+            {[
+              ['Section A', '35 objective questions', '70 marks'],
+              ['Section B', 'Two multi-task questions', '30 marks'],
+              ['Pass mark', 'Benchmark for ACCA FA', '50%']
+            ].map(([label, detail, value]) => (
+              <div key={label} className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5">
+                <dt className="text-[11px] font-bold uppercase tracking-wide text-slate-500">{label}</dt>
+                <dd className="mt-0.5 text-xs font-semibold text-slate-800 tabular-nums">{value}</dd>
+                <dd className="text-[11px] text-slate-500">{detail}</dd>
+              </div>
+            ))}
+          </dl>
+
+          <button
+            type="button"
+            onClick={() => setStarted(true)}
+            className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-brand-700 hover:bg-brand-800 text-white text-sm font-semibold shadow-xs"
+          >
+            Begin — the clock starts now
+          </button>
+        </div>
+      )}
+
+      {expired && !result && (
+        <div role="alert" className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-sm text-rose-800">
+          Time is up. Your answers are being submitted automatically and the questions are locked.
+        </div>
+      )}
+
       {result && (
         <div role="status" className={`p-5 rounded-2xl border flex flex-wrap items-center justify-between gap-3 ${result.passed ? 'bg-emerald-50 border-emerald-300 text-emerald-950' : 'bg-rose-50 border-rose-300 text-rose-950'}`}>
           <div className="flex items-center gap-3">
@@ -246,11 +360,11 @@ export function StudyExamView({ mode, completedTopics, onToggleTopic, onSubmitEx
               <p className="text-xs">Total: {result.totalScore}/{result.maxScore} ({Math.round((result.totalScore / result.maxScore) * 100)}%) · Sec A: {result.sectionAScore}/70 · Sec B: {result.sectionBScore}/30</p>
             </div>
           </div>
-          <button type="button" onClick={() => { setResult(null); setAnswersA({}); setAnswersB({}); }} className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-xs font-semibold text-slate-800">Retake</button>
+          <button type="button" onClick={() => { setResult(null); setAnswersA({}); setAnswersB({}); setStarted(false); setTimeLeft(EXAM_DURATION_SECONDS); setExpired(false); autoSubmittedRef.current = false; }} className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-xs font-semibold text-slate-800">Retake</button>
         </div>
       )}
 
-      {paper && examSec === 'A' && (
+      {paper && started && examSec === 'A' && (
         <div className="space-y-4">
           {paper.sectionA.map((q, idx) => {
             const solution = solutionA.get(q.id);
@@ -267,7 +381,7 @@ export function StudyExamView({ mode, completedTopics, onToggleTopic, onSubmitEx
                     else if (chosen) cls = 'border-rose-500 bg-rose-50 text-rose-900';
                   }
                   return (
-                    <button key={oIdx} type="button" onClick={() => !result && setAnswersA(p => ({ ...p, [q.id]: oIdx }))} className={`text-left px-3.5 py-2.5 rounded-xl border text-xs ${cls}`}>
+                    <button key={oIdx} type="button" onClick={() => !result && !expired && setAnswersA(p => ({ ...p, [q.id]: oIdx }))} className={`text-left px-3.5 py-2.5 rounded-xl border text-xs ${cls}`}>
                       <strong className="mr-1.5">{String.fromCharCode(65 + oIdx)}.</strong>{opt}
                     </button>
                   );
@@ -282,7 +396,7 @@ export function StudyExamView({ mode, completedTopics, onToggleTopic, onSubmitEx
         </div>
       )}
 
-      {paper && examSec === 'B' && (
+      {paper && started && examSec === 'B' && (
         <div className="space-y-6">
           {paper.sectionBGroups.map(group => {
             const parts = paper.sectionB.filter(t => t.task === group.id);
@@ -304,8 +418,9 @@ export function StudyExamView({ mode, completedTopics, onToggleTopic, onSubmitEx
                           type="number"
                           value={answersB[t.id] || ''}
                           onChange={e => setAnswersB(p => ({ ...p, [t.id]: e.target.value }))}
+                          disabled={!!result || expired}
                           placeholder="Amount ($)"
-                          className="w-36 px-3 py-1.5 rounded-xl border border-slate-300 text-xs text-right tabular-nums"
+                          className="w-36 px-3 py-1.5 rounded-xl border border-slate-300 text-xs text-right tabular-nums disabled:bg-slate-100 disabled:text-slate-500"
                         />
                       </div>
                       {result && solution && (
