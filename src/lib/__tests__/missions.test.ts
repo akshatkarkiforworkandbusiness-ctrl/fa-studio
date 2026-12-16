@@ -3,8 +3,11 @@ import assert from 'node:assert/strict';
 
 import {
   INTERNSHIP_MISSIONS,
+  TOPIC_TRACKS,
   evaluateMissionSteps,
-  type LiveCompanySnapshot
+  stepsForTopic,
+  type LiveCompanySnapshot,
+  type MissionOutcome
 } from '../internship-missions';
 import {
   computeFinancialStatements,
@@ -317,4 +320,164 @@ test('a ledger with a corrupt account code fails the balance checks rather than 
 
 test('an unknown slug reports no steps instead of guessing', () => {
   assert.deepEqual(evaluateMissionSteps({ ...snapshotFor('meridian-retail'), slug: 'nope' }), {});
+});
+
+/**
+ * The invariant that makes topic switching safe: a track is written once and
+ * must be completable at every workplace. A step quoting a company-specific
+ * account (2120 is absent from Atlas, 1220 from CloudPulse) would be
+ * permanently false for some students no matter what they did, so the whole
+ * track has to be checked against all three charts.
+ */
+test('every account a topic track touches exists in all three charts', () => {
+  const referenced = new Set<string>();
+
+  const collect = (outcome: MissionOutcome) => {
+    if (outcome.kind === 'JOURNAL_TO_ACCOUNT') outcome.accountCodes.forEach(c => referenced.add(c));
+    if (outcome.kind === 'ACCOUNT_BALANCE') referenced.add(outcome.accountCode);
+    if (outcome.kind === 'ALL_OF') outcome.outcomes.forEach(collect);
+  };
+
+  for (const track of Object.values(TOPIC_TRACKS)) {
+    if (!track) continue;
+    for (const step of track) {
+      collect(step.outcome);
+      step.backOnTrackJournal?.lines.forEach(l => referenced.add(l.accountCode));
+    }
+  }
+
+  assert.ok(referenced.size >= 5, 'the guard must actually find accounts to check');
+
+  for (const scenario of MULTI_COMPANY_SCENARIOS) {
+    const codes = new Set(scenario.accounts.map(a => a.code));
+    for (const code of referenced) {
+      assert.ok(
+        codes.has(code),
+        `${scenario.slug} has no account ${code}, so a topic task referencing it can never be completed`
+      );
+    }
+  }
+});
+
+test('every topic track is a complete, uniquely identified task list', () => {
+  const seen = new Set<string>();
+
+  for (const [id, track] of Object.entries(TOPIC_TRACKS)) {
+    assert.ok(track, `${id} has no track`);
+    assert.equal(track.length, 5, `${id} should present five tasks`);
+    track.forEach((step, i) => {
+      assert.equal(step.order, i + 1, `${id} steps are numbered from one`);
+      assert.ok(!seen.has(step.id), `duplicate step id ${step.id}`);
+      seen.add(step.id);
+      assert.ok(
+        step.title && step.workplaceTask && step.modelAnswer && step.examConnection,
+        `${step.id} is missing copy`
+      );
+      assert.ok(step.outcome, `${step.id} must declare an outcome`);
+    });
+  }
+
+  // The company's own close uses its own prefixes, so it cannot collide either.
+  for (const mission of Object.values(INTERNSHIP_MISSIONS)) {
+    for (const step of mission.steps) {
+      assert.ok(!seen.has(step.id), `company step ${step.id} collides with a topic track`);
+    }
+  }
+});
+
+test('stepsForTopic reads the company close for MONTH_END_CLOSE and a shared track otherwise', () => {
+  const meridian = stepsForTopic('meridian-retail', 'MONTH_END_CLOSE');
+  const atlas = stepsForTopic('atlas-manufacturing', 'MONTH_END_CLOSE');
+  assert.equal(meridian.length, 6);
+  assert.equal(atlas.length, 6);
+  assert.notEqual(meridian[0].id, atlas[0].id, 'each workplace has its own close');
+
+  const shared = stepsForTopic('atlas-manufacturing', 'DOUBLE_ENTRY');
+  assert.deepEqual(
+    shared,
+    stepsForTopic('meridian-retail', 'DOUBLE_ENTRY'),
+    'a shared track travels between workplaces'
+  );
+});
+
+test('choosing a topic changes both the tasks and the verdicts', () => {
+  const snap = snapshotFor('meridian-retail');
+
+  const close = evaluateMissionSteps(snap, 'MONTH_END_CLOSE');
+  const entries = evaluateMissionSteps(snap, 'DOUBLE_ENTRY');
+
+  assert.equal(Object.keys(close).length, 6);
+  assert.equal(Object.keys(entries).length, 5);
+  assert.notDeepEqual(Object.keys(close), Object.keys(entries));
+  assert.ok(
+    Object.values(entries).every(v => v === false),
+    'a company that has done nothing has completed no topic task'
+  );
+});
+
+test('JOURNAL_TO_ACCOUNT only fires on the side it names', () => {
+  const credit: JournalEntryRecord = {
+    id: 'j-allow',
+    reference: 'ALLOW-DD',
+    date: '2025-12-31',
+    description: 'Raise allowance for doubtful debts',
+    sourceType: 'MANUAL',
+    lines: [{ accountCode: '1290', debit: 0, credit: 300 }]
+  };
+  const debit: JournalEntryRecord = {
+    ...credit,
+    id: 'j-allow-dr',
+    lines: [{ accountCode: '1290', debit: 300, credit: 0 }]
+  };
+
+  const snap = snapshotFor('meridian-retail');
+  assert.equal(evaluateMissionSteps(snap, 'CONTROLS')['ctl-4'], false, 'nothing raised yet');
+  assert.equal(
+    evaluateMissionSteps({ ...snap, journals: [credit] }, 'CONTROLS')['ctl-4'],
+    true,
+    'a credit to the allowance account satisfies it'
+  );
+  assert.equal(
+    evaluateMissionSteps({ ...snap, journals: [debit] }, 'CONTROLS')['ctl-4'],
+    false,
+    'a debit to the same account does not'
+  );
+});
+
+test('ALL_OF demands every part, so parking alone does not clear suspense', () => {
+  const park: JournalEntryRecord = {
+    id: 'j-park',
+    reference: 'SUSP-PARK',
+    date: '2025-12-31',
+    description: 'Park the one-sided utilities debit',
+    sourceType: 'MANUAL',
+    lines: [
+      { accountCode: '5300', debit: 1240, credit: 0 },
+      { accountCode: '1900', debit: 0, credit: 1240 }
+    ]
+  };
+  const clear: JournalEntryRecord = {
+    id: 'j-clear',
+    reference: 'SUSP-CLEAR',
+    date: '2025-12-31',
+    description: 'Clear suspense to the bank',
+    sourceType: 'MANUAL',
+    lines: [
+      { accountCode: '1900', debit: 1240, credit: 0 },
+      { accountCode: '1200', debit: 0, credit: 1240 }
+    ]
+  };
+
+  const snap = snapshotFor('meridian-retail');
+  assert.equal(evaluateMissionSteps(snap, 'CONTROLS')['ctl-3'], false, 'suspense is untouched');
+  assert.equal(
+    evaluateMissionSteps({ ...snap, journals: [park] }, 'CONTROLS')['ctl-3'],
+    false,
+    'parked but not yet cleared'
+  );
+  assert.equal(
+    evaluateMissionSteps({ ...snap, journals: [park, clear] }, 'CONTROLS')['ctl-3'],
+    true,
+    'parked then cleared back to nil'
+  );
 });

@@ -34,7 +34,14 @@ import {
 } from '@/lib/period-end';
 import { MULTI_COMPANY_SCENARIOS } from '@/lib/scenarios';
 import { ACCT } from '@/lib/account-codes';
-import { INTERNSHIP_MISSIONS, evaluateMissionSteps, type MissionStep } from '@/lib/internship-missions';
+import {
+  INTERNSHIP_MISSIONS,
+  evaluateMissionSteps,
+  stepsForTopic,
+  TOPICS,
+  type MissionStep,
+  type TopicId
+} from '@/lib/internship-missions';
 
 interface CompanyWorkspace {
   id: string;
@@ -139,21 +146,32 @@ export function AppShell() {
   );
 
   const activeMission = INTERNSHIP_MISSIONS[activeCompany.slug] || INTERNSHIP_MISSIONS['meridian-retail'];
+  // Which specialisation the student is working through. Held here rather than
+  // inside the view so the nav badge and the evaluator can never disagree.
+  const [missionTopic, setMissionTopic] = useState<TopicId>('MONTH_END_CLOSE');
+  const missionSteps = useMemo(
+    () => stepsForTopic(activeCompany.slug, missionTopic),
+    [activeCompany.slug, missionTopic]
+  );
   const missionStepStatus = useMemo(
     () =>
-      evaluateMissionSteps({
-        slug: activeCompany.slug,
-        accounts: activeCompany.accounts,
-        journals: activeCompany.journals,
-        bankTransactions: activeCompany.bankTransactions,
-        invoices: activeCompany.invoices,
-        fixedAssets: activeCompany.fixedAssets,
-        statements,
-        statementsReviewed: !!reviewedStatementsByCompany[activeCompany.id]
-      }),
-    [activeCompany, statements, reviewedStatementsByCompany]
+      evaluateMissionSteps(
+        {
+          slug: activeCompany.slug,
+          accounts: activeCompany.accounts,
+          journals: activeCompany.journals,
+          bankTransactions: activeCompany.bankTransactions,
+          invoices: activeCompany.invoices,
+          fixedAssets: activeCompany.fixedAssets,
+          statements,
+          statementsReviewed: !!reviewedStatementsByCompany[activeCompany.id]
+        },
+        missionTopic
+      ),
+    [activeCompany, statements, reviewedStatementsByCompany, missionTopic]
   );
   const completedCloseSteps = Object.values(missionStepStatus).filter(Boolean).length;
+  const totalMissionSteps = missionSteps.length;
 
   async function handleReconcileBank(payload: { bankTxId: string; mode: 'MATCH_DOC' | 'CREATE_TX'; docId?: string; accountCode?: string }) {
     if (user) {
@@ -620,7 +638,7 @@ export function AppShell() {
   }
 
   const navItems = [
-    { id: 'internship', label: 'Internship & Close', icon: Briefcase, badge: `${completedCloseSteps}/6` },
+    { id: 'internship', label: 'Internship & Close', icon: Briefcase, badge: `${completedCloseSteps}/${totalMissionSteps}` },
     { id: 'dashboard', label: 'Command Dashboard', icon: LayoutDashboard },
     { id: 'bank-feed', label: 'Bank Feed Match', icon: Landmark },
     { id: 'invoices', label: 'Invoices & Bills', icon: FileText },
@@ -715,7 +733,7 @@ export function AppShell() {
                     <span>{item.label}</span>
                   </span>
                   {item.badge && (
-                    <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full tabular-nums ${completedCloseSteps === 6 ? 'bg-emerald-100 text-emerald-800' : 'bg-brand-100 text-brand-800'}`}>
+                    <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full tabular-nums ${totalMissionSteps > 0 && completedCloseSteps === totalMissionSteps ? 'bg-emerald-100 text-emerald-800' : 'bg-brand-100 text-brand-800'}`}>
                       {item.badge}
                     </span>
                   )}
@@ -746,6 +764,10 @@ export function AppShell() {
           {activeTab === 'internship' && (
             <InternshipMissionView
               mission={activeMission}
+              steps={missionSteps}
+              topic={missionTopic}
+              topics={TOPICS}
+              onSelectTopic={setMissionTopic}
               companyName={activeCompany.name}
               studentName={user ? user.name : 'FA Studio Student'}
               stepStatus={missionStepStatus}
