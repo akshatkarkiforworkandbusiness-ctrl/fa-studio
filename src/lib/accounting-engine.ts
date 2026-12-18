@@ -68,7 +68,7 @@ export interface FinancialStatements {
   shareCapital: number;
   retainedEarningsOpen: number;
   retainedEarningsClose: number;
-  /** IAS 16.41 reserve accumulated in other comprehensive income. */
+  /** IAS 16.39 reserve accumulated in other comprehensive income. */
   revaluationSurplus: number;
   totalEquity: number;
   nonCurrentLiabilities: Array<{ code: string; name: string; amount: number }>;

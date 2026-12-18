@@ -167,7 +167,7 @@ export function FixedAssetsView({ assets, onRunDepreciation, onDispose, onRevalu
                     <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2">
                       <div className="flex items-center justify-between">
                         <div className="text-[11px] font-bold uppercase text-slate-600">
-                          {openForm.kind === 'dispose' ? 'Dispose — IAS 16.68' : 'Revalue to Fair Value — IAS 16.41'}
+                          {openForm.kind === 'dispose' ? 'Dispose — IAS 16.68' : 'Revalue to Fair Value — IAS 16.39'}
                         </div>
                         <button
                           type="button"

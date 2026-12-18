@@ -287,7 +287,7 @@ export function RevenueContractView({ accounts, onPostJournal }: RevenueContract
                 onChange={e => setConstraintPercent(e.target.value)}
               />
             </Field>
-            <Field label="Financing adjustment (IFRS 15.63)">
+            <Field label="Financing adjustment (IFRS 15.60)">
               <input
                 className={input}
                 inputMode="decimal"

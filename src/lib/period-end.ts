@@ -102,7 +102,7 @@ export function buildClosingJournal(
 
 /**
  * Accrue an expense that has been incurred but not yet invoiced:
- * Dr expense / Cr accruals (IAS 37.11 — a present obligation exists).
+ * Dr expense / Cr accruals (IAS 1 accrual basis — incurred in the period, so a liability arises).
  */
 export function buildAccrualJournal(input: {
   expenseAccount: string;
@@ -194,7 +194,7 @@ export function prepaymentBalanceAt(schedule: PrepaymentRelease[], throughMonth:
   return r2(total - released);
 }
 
-/** Release one month of a prepayment: Dr expense / Cr prepayments (IAS 1.5.5). */
+/** Release one month of a prepayment: Dr expense / Cr prepayments (IAS 1 accrual basis). */
 export function buildPrepaymentReleaseJournal(input: {
   release: PrepaymentRelease;
   assetAccount?: string;
@@ -216,7 +216,7 @@ export function buildPrepaymentReleaseJournal(input: {
 }
 
 /* ------------------------------------------------------------------ *
- * 3. Receivables allowance (IAS 37.59 / IFRS 9 expected credit losses)
+ * 3. Receivables allowance (IFRS 9 expected credit losses)
  * ------------------------------------------------------------------ */
 
 export interface AllowanceBucket {
@@ -349,7 +349,7 @@ export interface NRVResult {
 /**
  * Compare each item's cost with its net realisable value (IAS 2.28–33).
  *
- * The shortfall is struck item by item: IAS 2.34 requires the write-down for
+ * The shortfall is struck item by item: IAS 2.29 requires the write-down for
  * each item of inventory, because a write-down on one item may not be
  * offset by an unrealised gain on another.
  */
@@ -511,7 +511,7 @@ export interface RevaluationResult {
 }
 
 /**
- * Restate an asset to fair value using the elimination method (IAS 16.41).
+ * Restate an asset to fair value using the elimination method (IAS 16.35(b)).
  *
  * Accumulated depreciation is eliminated against cost and the net book value
  * is then adjusted to fair value. An increase is recognised in other

@@ -108,7 +108,7 @@ export function FinancialStatementsView({
           <div className="text-[11px] font-bold uppercase text-slate-500 pt-2">Equity &amp; Liabilities</div>
           <div className="flex justify-between pl-4"><span>Ordinary Share Capital</span><span>{fmt(statements.shareCapital)}</span></div>
           <div className="flex justify-between pl-4"><span>Retained Earnings (Closing)</span><span>{fmt(statements.retainedEarningsClose)}</span></div>
-          <div className="flex justify-between pl-4" title="Revaluation surplus accumulated in other comprehensive income (IAS 16.41). Not part of profit for the period.">
+          <div className="flex justify-between pl-4" title="Revaluation surplus accumulated in other comprehensive income (IAS 16.39). Not part of profit for the period.">
             <span className="text-slate-700">Revaluation Surplus (OCI)</span>
             <span className={statements.revaluationSurplus < 0 ? 'text-rose-700' : 'text-slate-700'}>{fmt(statements.revaluationSurplus)}</span>
           </div>

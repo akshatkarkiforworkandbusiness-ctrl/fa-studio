@@ -79,7 +79,7 @@ export function BankFeedView({ bankTransactions, invoices, accounts, onReconcile
                     </div>
                     <p className="text-sm font-bold text-slate-900 mt-0.5">{tx.description}</p>
                     <p className={`text-sm font-extrabold tabular-nums mt-0.5 ${isInflow ? 'text-emerald-700' : 'text-rose-700'}`}>
-                      {isInflow ? '+' : '−'}{fmt(tx.amount)} ({isInflow ? 'Spent / Received: Cash In' : 'Cash Out'})
+                      {isInflow ? '+' : '−'}{fmt(tx.amount)} ({isInflow ? 'Received: Cash In' : 'Paid: Cash Out'})
                     </p>
                   </div>
                 </div>

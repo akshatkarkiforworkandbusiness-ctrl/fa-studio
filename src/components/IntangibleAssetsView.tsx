@@ -369,7 +369,7 @@ export function IntangibleAssetsView({ accounts, onPostJournal }: IntangibleAsse
         </Card>
       </div>
 
-      <Card title="Amortise the capitalised asset" standard="IAS 38.97 and 38.108" icon={Calculator}>
+      <Card title="Amortise the capitalised asset" standard="IAS 38.97 and 38.104" icon={Calculator}>
         <div className="grid gap-3 sm:grid-cols-4">
           <Field label="Cost">
             <input className={input} inputMode="decimal" value={amortCost} onChange={e => setAmortCost(e.target.value)} />
@@ -447,7 +447,7 @@ export function IntangibleAssetsView({ accounts, onPostJournal }: IntangibleAsse
 
             <div className="flex items-center justify-between gap-3">
               <p className="text-[11px] text-slate-500 leading-relaxed">
-                IAS 38.108 — review the useful life and residual value at every financial year end.
+                IAS 38.104 and 38.102 — review the useful life and residual value at every financial year end.
                 A life kept for the sake of not revisiting it is not a review.
               </p>
               <button

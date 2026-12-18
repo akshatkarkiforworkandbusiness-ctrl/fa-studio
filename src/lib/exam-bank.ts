@@ -105,7 +105,7 @@ export const ACCA_EXAM_SECTION_A: SectionAQuestion[] = [
   { id: 'Q31', topic: 'Dividends', q: 'A company has 200,000 ordinary shares of $1 each and pays a dividend of 4c per share. What is the total dividend?', options: ['$8,000', '$20,000', '$2,000', '$80,000'], answer: 0, explanation: '200,000 × $0.04 = $8,000.' },
   { id: 'Q32', topic: 'Loan Interest', q: 'A $250,000 6% loan note is outstanding for a full year. What is the interest charge?', options: ['$25,000', '$15,000', '$1,500', '$12,500'], answer: 1, explanation: '$250,000 × 6% = $15,000.' },
   { id: 'Q33', topic: 'Deferred Income', q: 'A customer pays $12,000 on 1 December for 12 months of service starting that day. How much revenue is earned by 31 December?', options: ['$12,000', '$11,000', '$10,000', '$1,000'], answer: 3, explanation: 'One month of twelve is earned: $12,000 / 12 = $1,000. The remaining $11,000 is deferred income.' },
-  { id: 'Q34', topic: 'Bank Reconciliation', q: 'Cash Book balance $4,200 Dr; lodgements not yet credited $900; unpresented cheques $600. What is the bank statement balance?', options: ['$3,900', '$4,800', '$4,500', '$3,700'], answer: 2, explanation: '$4,200 + $900 − $600 = $4,500.' },
+  { id: 'Q34', topic: 'Bank Reconciliation', q: 'Cash Book balance $4,200 Dr; lodgements not yet credited $900; unpresented cheques $600. What is the bank statement balance?', options: ['$3,900', '$4,800', '$4,500', '$3,700'], answer: 0, explanation: '$4,200 − $900 + $600 = $3,900: the bank has not yet credited the lodgement, so the statement is $900 low, and has not yet debited the unpresented cheques, so it is $600 high.' },
   { id: 'Q35', topic: 'Conceptual Framework', q: 'Which of these is a QUALITATIVE CHARACTERISTIC of useful financial information?', options: ['Prudence', 'Faithful representation', 'Going concern', 'Business entity'], answer: 1, explanation: 'Faithful representation is a fundamental qualitative characteristic. Prudence and consistency are principles; going concern and business entity are assumptions.' }
 ];
 
@@ -120,7 +120,7 @@ export const SECTION_B_GROUPS: SectionBGroup[] = [
     id: 'ACCOUNTS',
     title: 'Question 2 — Riverstone Trading: Sole Trader Accounts (15 Marks)',
     scenario:
-      'Riverstone Trading is a sole trader. Its trial balance at 31 December 2025 shows: Revenue $412,000; Purchases $268,000; Opening inventory $24,000; Rent paid $18,000; Wages paid $57,600; Equipment cost $60,000; Accumulated depreciation $18,000; Drawings $14,000; Capital b/f $86,000. A physical count values closing inventory at $26,400. Rent includes $1,500 prepaid at year end, wages are $2,400 in arrears, and depreciation is charged at 10% on cost.'
+      'Riverstone Trading is a sole trader. Its trial balance at 31 December 2025 shows: Revenue $412,000; Purchases $268,000; Opening inventory $24,000; Rent paid $18,000; Wages paid $57,600; Equipment cost $60,000; Accumulated depreciation $18,000; Drawings $14,000; Trade receivables $60,000; Cash at bank $14,400; Capital b/f $86,000. A physical count values closing inventory at $26,400. Rent includes $1,500 prepaid at year end, wages are $2,400 in arrears, and depreciation is charged at 10% on cost.'
   }
 ];
 

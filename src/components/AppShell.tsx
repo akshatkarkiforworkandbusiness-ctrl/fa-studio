@@ -405,7 +405,7 @@ export function AppShell() {
     notify(`${asset.assetTag} disposed — proceeds posted to the bank.`);
   }
 
-  /** Restate an asset to fair value (IAS 16.41). */
+  /** Restate an asset to fair value (IAS 16.35(b)). */
   async function handleRevalueAsset(input: { assetId: string; date: string; fairValue: number }) {
     const asset = activeCompany.fixedAssets.find(a => a.id === input.assetId);
     if (!asset) throw new Error('Fixed asset not found.');

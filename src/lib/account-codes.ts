@@ -38,7 +38,7 @@ export const ACCT = {
   RECEIVABLES_ALLOWANCE: '1290',
   /** Holds a difference until the error that caused it is found and cleared. */
   SUSPENSE: '1900',
-  /** Equity reserve accumulated in other comprehensive income (IAS 16.41). */
+  /** Equity reserve accumulated in other comprehensive income (IAS 16.39). */
   REVALUATION_SURPLUS: '3200',
   /** Gain or loss on disposal of a non-current asset (IAS 16.68). */
   DISPOSAL_GAIN_LOSS: '4900',

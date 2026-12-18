@@ -23,7 +23,7 @@ const RevalueSchema = z.object({
 });
 
 /**
- * Restate an asset to fair value using the elimination method (IAS 16.41).
+ * Restate an asset to fair value using the elimination method (IAS 16.35(b)).
  *
  * Accumulated depreciation is eliminated against cost and the net book value
  * is then adjusted to fair value. An increase goes to other comprehensive

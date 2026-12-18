@@ -162,7 +162,7 @@ export const INTERNSHIP_MISSIONS: Record<string, CompanyInternshipMission> = {
         ifrsRef: 'IAS 16',
         targetTab: 'assets',
         actionLabel: 'Open Fixed Assets',
-        modelAnswer: 'Delivery Van (SL): Dr Depreciation Expense (5400) $8,000 / Cr Accum. Depr - Vehicles (1110) $8,000. Store POS (RB): 20% × ($25,000 − $5,000) = $4,000.',
+        modelAnswer: 'Delivery Van (SL): Dr Depreciation Expense (5400) $8,000 / Cr Accum. Depr - Vehicles (1110) $8,000. Store POS (RB): 20% × carrying amount, i.e. 20% × ($25,000 cost − $5,000 accumulated depreciation) = 20% × $20,000 = $4,000.',
         examConnection: 'Remember: Straight-Line uses (Cost − Residual) / Life, while Reducing Balance applies the % to Carrying Amount (NBV) and ignores residual value in the annual formula.'
       },
       {
@@ -199,7 +199,7 @@ export const INTERNSHIP_MISSIONS: Record<string, CompanyInternshipMission> = {
         targetTab: 'ledger',
         actionLabel: 'Inspect Trial Balance',
         modelAnswer: 'Total Assets strictly equals Total Equity + Total Liabilities with $0 variance.',
-        examConnection: 'A balanced Trial Balance proves arithmetical equality of debits and credits, though remember it will not catch errors of omission, commission, principle, or compensating errors.'
+        examConnection: 'A balanced Trial Balance proves arithmetical equality of debits and credits, though remember it will not catch errors of omission, commission, principle, compensating or original entry.'
       },
       {
         id: 'ret-6',
@@ -464,7 +464,7 @@ export const TOPICS: TopicDef[] = [
   {
     id: 'MONTH_END_CLOSE',
     label: 'Period-End Close',
-    syllabusArea: 'Ch. 13-19 · Control, close & statements',
+    syllabusArea: 'Ch. 13-18 · Control, close & statements',
     blurb: "The company's own guided month-end close, written for your workplace."
   },
   {
@@ -482,19 +482,19 @@ export const TOPICS: TopicDef[] = [
   {
     id: 'NON_CURRENT_ASSETS',
     label: 'Non-Current Assets',
-    syllabusArea: 'Ch. 11 · IAS 16 property, plant & equipment',
+    syllabusArea: 'Ch. 6-7 · IAS 16 property, plant & equipment',
     blurb: 'Depreciate, revalue, dispose of and impair long-lived assets.'
   },
   {
     id: 'REVENUE_INTANGIBLES',
     label: 'Revenue & Intangibles',
-    syllabusArea: 'Ch. 11-12 · IFRS 15 & IAS 38',
+    syllabusArea: 'Ch. 8 & 15 · IAS 38 & IFRS 15',
     blurb: 'Recognise revenue, gate development spend and amortise.'
   },
   {
     id: 'REPORTING',
     label: 'Statements & Cash Flow',
-    syllabusArea: 'Ch. 19-20 · IFRS 18 & IAS 7',
+    syllabusArea: 'Ch. 15 & 17 · IFRS 18 & IAS 7',
     blurb: 'Close the period and review the three primary statements.'
   }
 ];
@@ -567,9 +567,9 @@ export const TOPIC_TRACKS: Partial<Record<TopicId, MissionStep[]>> = {
       targetTab: 'ledger',
       actionLabel: 'Open Ledger',
       modelAnswer:
-        'Every journal carries at least two lines whose debits equal their credits. Once posted, the trial balance agrees — which is necessary for correct statements, though not sufficient: four types of error leave a trial balance in agreement without being correct.',
+        'Every journal carries at least two lines whose debits equal their credits. Once posted, the trial balance agrees — which is necessary for correct statements, though not sufficient: five types of error leave a trial balance in agreement without being correct.',
       examConnection:
-        'Know the four errors that do not affect agreement (complete reversal, original error carried forward, omission from the ledger only, and a compensating error). They are a standard Section A trap.',
+        'Know the five errors that leave a trial balance in agreement — omission, commission, principle, compensating and original entry. They are a standard Section A trap, and the Controls error lab names all five.',
       backOnTrackJournal: {
         reference: 'ACCR-BANK',
         date: '2025-12-31',
@@ -587,7 +587,7 @@ export const TOPIC_TRACKS: Partial<Record<TopicId, MissionStep[]>> = {
       title: 'Review the resulting financial statements',
       workplaceTask:
         'Open the statement of financial position and the income statement. Confirm that assets equal liabilities plus equity, that revenue and expenses have landed in the right captions, and that nothing obvious is missing before you sign off.',
-      accaChapter: 'Ch. 19 Financial Statements',
+      accaChapter: 'Ch. 15 Financial Statements',
       ifrsRef: 'IFRS 18',
       targetTab: 'statements',
       actionLabel: 'Open Statements',
@@ -613,7 +613,7 @@ export const TOPIC_TRACKS: Partial<Record<TopicId, MissionStep[]>> = {
       modelAnswer:
         'Items already recorded are matched; items recorded only at the bank are explained and posted. Once nothing is unmatched, the ledger cash figure and the statement figure differ only by timing items that have genuinely not yet cleared.',
       examConnection:
-        'Bank reconciliation is a guaranteed mark source. Prepare the account in the ledger, then add outstanding lodgements and deduct unpresented cheques — the direction of each adjustment is where marks are lost.'
+        'Bank reconciliation is a guaranteed mark source. Start from the balance per the bank statement, add outstanding lodgements and deduct unpresented cheques to arrive at the balance per the cash book — the direction of each adjustment is where marks are lost.'
     },
     {
       id: 'ctl-2',
@@ -722,7 +722,7 @@ export const TOPIC_TRACKS: Partial<Record<TopicId, MissionStep[]>> = {
       title: 'Depreciate the register for the year',
       workplaceTask:
         'Open the Fixed Asset Register and run depreciation for the current year on every asset that has not already been charged. Depreciation is an allocation of cost, not a valuation — it stops the moment an asset is disposed of.',
-      accaChapter: 'Ch. 11 Non-Current Assets',
+      accaChapter: 'Ch. 6-7 Non-Current Assets',
       ifrsRef: 'IAS 16',
       targetTab: 'assets',
       actionLabel: 'Open Fixed Assets',
@@ -738,7 +738,7 @@ export const TOPIC_TRACKS: Partial<Record<TopicId, MissionStep[]>> = {
       title: 'Revalue a non-current asset',
       workplaceTask:
         'Revalue one non-current asset to its fair value. The uplift goes to revaluation surplus in equity, not to profit — an asset cannot be revalued up into income.',
-      accaChapter: 'Ch. 11 Non-Current Assets',
+      accaChapter: 'Ch. 6-7 Non-Current Assets',
       ifrsRef: 'IAS 16',
       targetTab: 'assets',
       actionLabel: 'Open Fixed Assets',
@@ -754,7 +754,7 @@ export const TOPIC_TRACKS: Partial<Record<TopicId, MissionStep[]>> = {
       title: 'Dispose of an asset and compute the gain or loss',
       workplaceTask:
         'Record the disposal of a non-current asset at the proceeds received. Derecognise the cost and the accumulated depreciation, then compare the net proceeds with the carrying amount to find the gain or loss.',
-      accaChapter: 'Ch. 11 Non-Current Assets',
+      accaChapter: 'Ch. 6-7 Non-Current Assets',
       ifrsRef: 'IAS 16',
       targetTab: 'assets',
       actionLabel: 'Open Fixed Assets',
@@ -769,8 +769,8 @@ export const TOPIC_TRACKS: Partial<Record<TopicId, MissionStep[]>> = {
       outcome: { kind: 'JOURNAL_TO_ACCOUNT', accountCodes: ['5800'], direction: 'Dr' },
       title: 'Write down an asset that is impaired',
       workplaceTask:
-        'An asset no longer recovers its carrying amount through use or sale. Post the impairment so the asset is carried at the higher of its recoverable amount and its depreciated cost.',
-      accaChapter: 'Ch. 11 Non-Current Assets',
+        'An asset no longer recovers its carrying amount through use or sale. Post the impairment so the asset is written down to its recoverable amount — the higher of fair value less costs of disposal and value in use.',
+      accaChapter: 'Ch. 6-7 Non-Current Assets',
       ifrsRef: 'IAS 36',
       targetTab: 'ledger',
       actionLabel: 'Open Ledger',
@@ -795,7 +795,7 @@ export const TOPIC_TRACKS: Partial<Record<TopicId, MissionStep[]>> = {
       title: 'Present assets at carrying amount',
       workplaceTask:
         'Open the statement of financial position and check that each non-current asset is shown as cost less accumulated depreciation less any impairment. Then confirm the statement still balances after your asset postings.',
-      accaChapter: 'Ch. 19 Financial Statements',
+      accaChapter: 'Ch. 15 Financial Statements',
       ifrsRef: 'IFRS 18',
       targetTab: 'statements',
       actionLabel: 'Open Statements',
@@ -829,13 +829,13 @@ export const TOPIC_TRACKS: Partial<Record<TopicId, MissionStep[]>> = {
       outcome: { kind: 'JOURNAL_POSTED', sourceTypes: ['CAPITALISATION'] },
       title: 'Capitalise qualifying development expenditure',
       workplaceTask:
-        'Assess a development spend against the IAS 38 criteria and, where all of them are met, capitalise it as an intangible asset. Capitalising costs that do not qualify overstates assets and understates profit.',
-      accaChapter: 'Ch. 12 Intangible Assets',
+        'Assess a development spend against the IAS 38 criteria and, where all of them are met, capitalise it as an intangible asset. Capitalising costs that do not qualify overstates assets and overstates profit, because the expenditure never reaches the income statement.',
+      accaChapter: 'Ch. 8 Intangible Assets',
       ifrsRef: 'IAS 38',
       targetTab: 'intangibles',
       actionLabel: 'Open Intangibles',
       modelAnswer:
-        'Debit the intangible asset and credit cash or payables. Only expenditure that passes every criterion — intention to complete, ability to use or sell, how it will generate future benefits, and availability of resources — is capitalised.',
+        'Debit the intangible asset and credit cash or payables. Only expenditure that passes every one of the six IAS 38.57 criteria is capitalised: technical feasibility, intention to complete, ability to use or sell, how it will generate future benefits, availability of resources, and reliable measurement of the expenditure.',
       examConnection:
         'Research is always expensed; development is capitalised only when all six criteria are met. A question that lists five and omits one is designed to catch partial answers.'
     },
@@ -846,7 +846,7 @@ export const TOPIC_TRACKS: Partial<Record<TopicId, MissionStep[]>> = {
       title: 'Expense research spend that fails the gate',
       workplaceTask:
         'Take a research-phase spend through the IAS 38 test. Where a single criterion fails, expense it as incurred and record which criterion blocked capitalisation.',
-      accaChapter: 'Ch. 12 Intangible Assets',
+      accaChapter: 'Ch. 8 Intangible Assets',
       ifrsRef: 'IAS 38',
       targetTab: 'intangibles',
       actionLabel: 'Open Intangibles',
@@ -862,7 +862,7 @@ export const TOPIC_TRACKS: Partial<Record<TopicId, MissionStep[]>> = {
       title: 'Amortise the intangible register',
       workplaceTask:
         'Run amortisation for the year across the intangible assets with a finite useful life. Amortise from the date the asset is available for use, and stop once the asset is fully written down.',
-      accaChapter: 'Ch. 12 Intangible Assets',
+      accaChapter: 'Ch. 8 Intangible Assets',
       ifrsRef: 'IAS 38',
       targetTab: 'intangibles',
       actionLabel: 'Open Intangibles',
@@ -878,14 +878,14 @@ export const TOPIC_TRACKS: Partial<Record<TopicId, MissionStep[]>> = {
       title: 'Review revenue and intangible disclosures',
       workplaceTask:
         'Open the statements and confirm that revenue sits in the right subtotal, that intangible assets are shown at carrying amount, and that amortisation has reached profit or loss. Sign off once the story is consistent.',
-      accaChapter: 'Ch. 19 Financial Statements',
+      accaChapter: 'Ch. 15 Financial Statements',
       ifrsRef: 'IFRS 18',
       targetTab: 'statements',
       actionLabel: 'Open Statements',
       modelAnswer:
         'Revenue from contracts with customers appears within revenue; amortisation of intangibles appears within expenses. Carrying amounts are disclosed by class, with the amortisation charge for the period.',
       examConnection:
-        'IFRS 18 requires revenue, operating profit and profit before income tax to be presented as specified subtotals. Place an item in the wrong subtotal and the format marks go with it.'
+        'IFRS 18 requires operating profit and profit before financing and income taxes to be presented as specified subtotals. Place an item in the wrong category and the format marks go with it.'
     }
   ],
 
@@ -904,7 +904,7 @@ export const TOPIC_TRACKS: Partial<Record<TopicId, MissionStep[]>> = {
       modelAnswer:
         'The trial balance extracts every ledger balance into debit and credit columns. Agreement proves that the double entry is complete; it does not prove that transactions were recorded in the right place or period.',
       examConnection:
-        'Agreement of a trial balance is necessary but not sufficient. Expect a follow-on mark listing errors that leave it in agreement — omission from the ledger, complete reversal, and compensating errors.'
+        'Agreement of a trial balance is necessary but not sufficient. Expect a follow-on mark listing errors that leave it in agreement — omission, commission, principle, compensating and original entry.'
     },
     {
       id: 'rpt-2',
@@ -913,7 +913,7 @@ export const TOPIC_TRACKS: Partial<Record<TopicId, MissionStep[]>> = {
       title: 'Post the adjusting entries',
       workplaceTask:
         'Post the accruals, prepayments and depreciation needed to state the period correctly. Adjustments bring the ledger onto an accruals basis — they are not corrections of mistakes.',
-      accaChapter: 'Ch. 7 Accruals & Prepayments',
+      accaChapter: 'Ch. 9 Accruals & Prepayments',
       ifrsRef: 'IAS 1',
       targetTab: 'period-end',
       actionLabel: 'Open Period-End',
@@ -945,7 +945,7 @@ export const TOPIC_TRACKS: Partial<Record<TopicId, MissionStep[]>> = {
       title: 'Depreciate so assets are stated at carrying amount',
       workplaceTask:
         'Run the year’s depreciation before preparing the statements. Without it, non-current assets are overstated in the statement of financial position and profit before income tax is overstated by the same amount.',
-      accaChapter: 'Ch. 11 Non-Current Assets',
+      accaChapter: 'Ch. 6-7 Non-Current Assets',
       ifrsRef: 'IAS 16',
       targetTab: 'assets',
       actionLabel: 'Open Fixed Assets',
@@ -961,7 +961,7 @@ export const TOPIC_TRACKS: Partial<Record<TopicId, MissionStep[]>> = {
       title: 'Review all three primary statements',
       workplaceTask:
         'Open the statement of financial position, the income statement and the cash flow statement. Check that they agree with each other, then sign off the reporting pack.',
-      accaChapter: 'Ch. 19-20 Financial Statements',
+      accaChapter: 'Ch. 15 & 17 Financial Statements',
       ifrsRef: 'IFRS 18 & IAS 7',
       targetTab: 'statements',
       actionLabel: 'Open Statements',

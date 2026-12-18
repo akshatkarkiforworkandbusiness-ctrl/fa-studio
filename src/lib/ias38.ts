@@ -172,7 +172,7 @@ export interface AmortisationResult {
   annualCharge: number;
   accumulatedAmortisation: number;
   carryingAmount: number;
-  /** Review prompt — IAS 38.108 requires the useful life to be reviewed each year. */
+  /** Review prompt — IAS 38.104 requires the useful life to be reviewed each year. */
   usefulLifeReviewDue: boolean;
 }
 
@@ -180,7 +180,7 @@ export interface AmortisationResult {
  * Straight-line amortisation of a capitalised intangible.
  *
  * IAS 38.97 requires the depreciable amount to be allocated on a systematic
- * basis over the useful life, and IAS 38.108 requires that life — and the
+ * basis over the useful life, and IAS 38.104 requires that life — and the
  * residual value — to be reviewed at least at each financial year end.
  */
 export function computeAmortisation(input: {

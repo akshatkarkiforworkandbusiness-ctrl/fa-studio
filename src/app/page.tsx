@@ -103,9 +103,12 @@ function HeroDashboard() {
   ];
 
   const rows = [
+    { code: '1100', name: 'Property & Equipment', dr: '350,000', cr: '' },
     { code: '1200', name: 'Cash at Bank', dr: '40,000', cr: '' },
     { code: '1210', name: 'Trade Receivables', dr: '72,000', cr: '' },
     { code: '1220', name: 'Inventory', dr: '48,000', cr: '' },
+    { code: '5000', name: 'Cost of Sales', dr: '360,000', cr: '' },
+    { code: '5400', name: 'Operating Expenses', dr: '95,000', cr: '' },
     { code: '2100', name: 'Trade Payables', dr: '', cr: '65,000' },
     { code: '3000', name: 'Ordinary Share Capital', dr: '', cr: '300,000' },
     { code: '4000', name: 'Sales Revenue', dr: '', cr: '600,000' }
@@ -157,7 +160,7 @@ function HeroDashboard() {
           ))}
         </div>
         <p className="mt-3 text-[11px] text-slate-500">
-          Opening trial balance · debits equal credits · every figure recomputes from the ledger
+          Year-end trial balance · debits equal credits · every figure recomputes from the ledger
         </p>
       </div>
     </div>

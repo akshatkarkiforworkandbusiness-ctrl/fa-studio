@@ -360,7 +360,7 @@ test('IAS 2 writes each item down to NRV without offsetting gains against losses
 
   assert.equal(result.totalCost, 22000);
   assert.equal(result.totalNRV, 22500);
-  // Only B is impaired; A's unrealised gain may not offset it (IAS 2.34).
+  // Only B is impaired; A's unrealised gain may not offset it (IAS 2.29).
   assert.equal(result.writeDown, 1500);
   assert.ok(result.isImpaired);
   assert.equal(result.lines.find(l => l.code === 'A')!.shortfall, 0);

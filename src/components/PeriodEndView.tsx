@@ -247,7 +247,7 @@ export function PeriodEndView({
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         {/* ---------------- Accruals ---------------- */}
-        <Card title="Accrue an expense" standard="IAS 37.11 — incurred, not yet invoiced" icon={Receipt}>
+        <Card title="Accrue an expense" standard="IAS 1 accrual basis — incurred, so a present obligation exists" icon={Receipt}>
           <div className="grid grid-cols-2 gap-3">
             <Field label="Expense account">
               <select value={accrualExpense} onChange={e => setAccrualExpense(e.target.value)} className={input}>
@@ -293,7 +293,7 @@ export function PeriodEndView({
         </Card>
 
         {/* ---------------- Prepayments ---------------- */}
-        <Card title="Release a prepayment" standard="IAS 1.5.5 — systematic allocation over the coverage period" icon={Wallet}>
+        <Card title="Release a prepayment" standard="IAS 1 accrual basis — systematic allocation over the coverage period" icon={Wallet}>
           <div className="grid grid-cols-3 gap-3">
             <Field label="Prepaid amount">
               <input type="number" min={0} step="0.01" value={ppAmount} onChange={e => setPpAmount(e.target.value)} className={input} placeholder="0.00" />
@@ -381,7 +381,7 @@ export function PeriodEndView({
         </Card>
 
         {/* ---------------- Receivables allowance ---------------- */}
-        <Card title="Loss allowance on receivables" standard="IFRS 9.5.5.17 · IAS 37.59 — expected credit losses" icon={ShieldAlert}>
+        <Card title="Loss allowance on receivables" standard="IFRS 9.5.5.17 — expected credit losses" icon={ShieldAlert}>
           <div className="flex gap-2">
             {(['PERCENT', 'AGING'] as const).map(m => (
               <button
@@ -529,7 +529,7 @@ export function PeriodEndView({
           </div>
           {nrvPreview.lines.some(l => l.shortfall > 0 && l.cost - l.shortfall > l.nrv - l.shortfall) && (
             <p className="text-[11px] leading-snug text-slate-500">
-              Items already at or above NRV are left untouched: IAS 2.34 does not allow a write-down on one item to be
+              Items already at or above NRV are left untouched: IAS 2.29 does not allow a write-down on one item to be
               offset by an unrealised gain on another.
             </p>
           )}
@@ -558,7 +558,7 @@ export function PeriodEndView({
         </Card>
 
         {/* ---------------- IAS 37 provisions ---------------- */}
-        <Card title="Provision at present value" standard="IAS 37.45 &amp; .59 — discount, then unwind" icon={Calculator}>
+        <Card title="Provision at present value" standard="IAS 37.45 — discount, then unwind" icon={Calculator}>
           <div className="grid grid-cols-3 gap-3">
             <Field label="Expected outflow">
               <input type="number" min={0} step="0.01" value={provAmount} onChange={e => setProvAmount(e.target.value)} className={input} placeholder="0.00" />

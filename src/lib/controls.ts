@@ -376,7 +376,7 @@ export const ERROR_TYPES: ErrorTypeDetail[] = [
     definition: 'Posted to the wrong class altogether — repairs charged to an asset account instead of an expense.',
     trialBalanceAgrees: true,
     howToSpot:
-      'Compare the balance sheet and income statement effect. Capitalising a repair overstates assets and understates profit, while the trial balance stays in agreement.'
+      'Compare the balance sheet and income statement effect. Capitalising a repair overstates assets and overstates profit, because the expense that should have been charged is missing — while the trial balance stays in agreement.'
   },
   {
     id: 'COMPENSATING',

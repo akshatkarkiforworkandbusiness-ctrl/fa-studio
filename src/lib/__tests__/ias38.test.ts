@@ -107,7 +107,7 @@ test('residual value reduces the depreciable amount', () => {
   assert.equal(result.carryingAmount, 40000);
 });
 
-test('the year-end review flag is what IAS 38.108 requires', () => {
+test('the year-end review flag is what IAS 38.104 requires', () => {
   const result = computeAmortisation({
     cost: 90000,
     usefulLifeYears: 5,

@@ -79,7 +79,7 @@ export const IFRS_STANDARDS: StandardRef[] = [
     title: 'Provisions, Contingent Liabilities & Contingent Assets',
     chapter: 'Ch. 11 (Provisions)',
     category: 'Liabilities',
-    summary: 'Recognise a provision when there is a present obligation from a past event, probable outflow (>50%), and reliable estimate. Disclose possible obligations (≤50%) as contingent liabilities.',
+    summary: 'Recognise a provision when there is a present obligation from a past event, a probable outflow (>50%), and a reliable estimate. Disclose as a contingent liability any possible obligation, or a present obligation that is not probable (≤50%).',
     practicalTip: 'Review warranty claim rates and legal letters each quarter to update best estimates.',
     examTip: 'Never recognise contingent assets unless virtually certain.',
     url: 'https://www.ifrs.org/issued-standards/list-of-standards/ias-37-provisions-contingent-liabilities-and-contingent-assets/'
@@ -158,7 +158,7 @@ export const JURISDICTION_NOTES: JurisdictionNote[] = [
       { label: 'General companies', value: '25%' },
       { label: 'Banks, insurers, telecom, tobacco, alcohol, petroleum', value: '30%' },
       { label: 'Special (manufacturing) industries', value: '20%' },
-      { label: 'Non-resident permanent establishment', value: '5%' },
+      { label: 'Income sent abroad by a foreign PE', value: '5%' },
       { label: 'VAT', value: '13%' },
       { label: 'Governing law', value: 'Schedule 1, Income Tax Act 2058, as amended by Finance Act 2083' }
     ],
