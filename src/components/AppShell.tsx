@@ -21,6 +21,8 @@ import { IntangibleAssetsView } from './IntangibleAssetsView';
 import { ControlsView } from './ControlsView';
 import { StudyExamView } from './StudyExamView';
 import { PracticeLabView } from './PracticeLabView';
+// Type-only: erased at compile time, so only the label reaches the bundle.
+import type { PracticeTopic } from '@/lib/practice-lab';
 import {
   computeGeneralLedger, computeFinancialStatements, computeCashFlowStatement,
   calculateAnnualDepreciation,
@@ -79,6 +81,12 @@ export function AppShell() {
   const [authOpen, setAuthOpen] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [activeTab, setActiveTab] = useState('internship');
+  /**
+   * Topic the exam diagnosis asked the Journal Lab to open. Held at the shell
+   * because the two views are siblings: the diagnosis fires the request, then
+   * navigation mounts the lab, which consumes it and clears it.
+   */
+  const [practiceTopicReq, setPracticeTopicReq] = useState<PracticeTopic | null>(null);
   const [companies, setCompanies] = useState<CompanyWorkspace[]>(() => buildGuestWorkspaces());
   const [activeCompanyId, setActiveCompanyId] = useState<string>('guest-1');
   const [completedTopics, setCompletedTopics] = useState<Record<string, boolean>>({});
@@ -852,6 +860,8 @@ export function AppShell() {
               fiscalYearEnd={activeCompany.fiscalYearEnd}
               companyName={activeCompany.name}
               onPostJournal={handlePostJournal}
+              requestedTopic={practiceTopicReq}
+              onTopicConsumed={() => setPracticeTopicReq(null)}
             />
           )}
           {activeTab === 'controls' && (
@@ -871,6 +881,11 @@ export function AppShell() {
               completedTopics={completedTopics}
               onToggleTopic={handleToggleTopic}
               onSubmitExam={handleSubmitExam}
+              onPracticeTopic={topic => {
+                setPracticeTopicReq(topic);
+                setActiveTab('practice');
+              }}
+              onGoToTab={tab => setActiveTab(tab)}
             />
           )}
         </main>

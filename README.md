@@ -38,6 +38,13 @@ Modelled on modern cloud bookkeeping workflows and the
 - **ACCA FA study hub & CBE simulator** — grounded in the
   [ACCA FA/FFA September 2026 – June 2027 syllabus](https://www.accaglobal.com/content/dam/acca/global/PDF-students/fia/studyguides/fa_ffa_s26_j27_syllabus_and_study_guide.pdf)
   and official IFRS Foundation standards.
+- **Learning loop — diagnose → practise → retest** — the paper scores itself by syllabus area
+  instead of one lump sum, and every area that is not secure carries its own next step: the IFRS
+  note it comes from, plus a Journal Lab question generated on that topic (or the tab where those
+  figures live). Before the clock starts, a re-test queue lists every question whose most recent
+  answer was wrong, most-missed first. The queue is derived from attempt history rather than a
+  separate table, so it drains on its own as the student proves themselves; an area clears once it
+  reaches 75%.
 
 ## Quick start
 
@@ -62,12 +69,13 @@ Demo login: `student@fastudio.app` / `fastudio2025`.
 | Command | What it does |
 | --- | --- |
 | `npm run dev` / `build` / `start` | Next.js dev, production build, production server |
-| `npm test` | Accounting engine unit tests (`node --test`) |
+| `npm test` | Unit tests (`node --test`) — accounting engine, period-end, IFRS/IAS, missions, controls, Journal Lab, learning loop |
 | `npm run lint` | ESLint via `next/core-web-vitals` + `next/typescript` |
 | `npm run db:push` / `db:seed` / `db:studio` | Prisma schema, seed data, database GUI |
 | `node scripts/smoke.mjs` | Live API contract test — run against a started server |
 | `node scripts/reversal-test.mjs` | Reversal / audit-trail test — run against a started server |
 | `node scripts/practice-lab-e2e.mjs` | Headless-Chrome test of the Exam Journal Lab — solves and posts every entry, then asserts the statements moved |
+| `node scripts/learning-loop-e2e.mjs` | Headless-Chrome test of the learning loop — re-test queue before the paper, by-area diagnosis after it, prescription into the Journal Lab |
 
 ## Architecture
 
@@ -137,7 +145,7 @@ on every pull request:
 | Job | Steps |
 | --- | --- |
 | **quality** | `npm ci` → `prisma generate` → `lint` → `tsc --noEmit` → `npm test` |
-| **e2e** | `npm ci` → `prisma db push` → `next build` → start the production server → `smoke.mjs` (10 contract checks) → `reversal-test.mjs` (22 audit-trail checks) → `practice-lab-e2e.mjs` (browser test: solve, post, statements move) |
+| **e2e** | `npm ci` → `prisma db push` → `next build` → start the production server → `smoke.mjs` (25 contract checks) → `reversal-test.mjs` (23 audit-trail checks) → `practice-lab-e2e.mjs` (browser test: solve, post, statements move) → `learning-loop-e2e.mjs` (browser test: queue, diagnosis, prescription) |
 
 The e2e job runs against a `postgres:16-alpine` service container — the same
 provider as production, so these tests exercise the real `Decimal` and

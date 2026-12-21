@@ -115,6 +115,12 @@ jobs:
       - name: Exam Journal Lab browser test (practice-lab-e2e.mjs)
         run: node scripts/practice-lab-e2e.mjs
 
+      # Learning loop: the re-test queue before the paper, the by-area
+      # diagnosis after it, and the prescription that carries a weak area
+      # into the Journal Lab with that topic already selected.
+      - name: Learning loop browser test (learning-loop-e2e.mjs)
+        run: node scripts/learning-loop-e2e.mjs
+
       - name: Server log on failure
         if: failure()
         run: cat server.log || true

@@ -89,11 +89,31 @@ async function main() {
   const leaks = ['answer', 'expected', 'explanation', 'working'].filter(k => JSON.stringify(pq).includes(`"${k}"`));
   check('exam leak check', leaks.length ? `LEAK ${leaks}` : 'clean', 'clean');
 
-  const sub = await (await fetch(`${BASE}/api/exam/submit`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
+  const subRes = await fetch(`${BASE}/api/exam/submit`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', ...H },
     body: JSON.stringify({ answersA: { Q1: 1 }, answersB: {} })
-  })).json();
+  });
+  const sub = await subRes.json();
   check('exam submit solutions', !!sub.solutions, 'true');
+  // Signed in, so the attempt is stored — it is what the re-test queue reads.
+  check('exam submit attempt saved', !!sub.attempt, 'true');
+
+  // The diagnosis aggregates Section A by area. It must account for every
+  // question on the paper and must not carry a marking key.
+  const areas = sub.diagnosis?.areas ?? [];
+  const covered = areas.reduce((n, a) => n + a.total, 0);
+  check('diagnosis covers every question', covered, 35);
+  check('diagnosis verdicts', areas.every(a => ['SECURE', 'NEEDS_WORK', 'WEAK'].includes(a.verdict)), 'true');
+  const dLeaks = ['answer', 'explanation', 'expected', 'working']
+    .filter(k => JSON.stringify(sub.diagnosis ?? {}).includes(`"${k}"`));
+  check('diagnosis leak check', dLeaks.length ? `LEAK ${dLeaks}` : 'clean', 'clean');
+
+  // That attempt must be readable as a re-test queue: one question answered,
+  // so it is either due or proven, and the two must add up.
+  const rq = await (await fetch(`${BASE}/api/exam/review`, { headers: H })).json();
+  check('review queue signed in', rq.signedIn, 'true');
+  check('review queue saw the attempt', rq.queue?.attemptsConsidered, 1);
+  check('review queue partitions what was answered', (rq.queue?.total ?? 0) + (rq.queue?.mastered ?? 0), 1);
 
   // 6. Logging out invalidates the session cookie.
   await fetch(`${BASE}/api/auth/logout`, { method: 'POST', headers: H });

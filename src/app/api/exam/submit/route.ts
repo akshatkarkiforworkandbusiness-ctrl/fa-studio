@@ -9,6 +9,7 @@ import {
   EXAM_PASS_MARK
 } from '@/lib/exam-bank';
 import { clientIp, rateLimit, rateLimitResponse } from '@/lib/rate-limit';
+import { diagnoseSectionA } from '@/lib/learning-loop';
 
 const ExamSchema = z.object({
   answersA: z.record(z.number().int().min(0).max(10)),
@@ -68,5 +69,9 @@ export async function POST(req: Request) {
     sectionB: ACCA_EXAM_SECTION_B.map(t => ({ id: t.id, expected: t.expected, working: t.working }))
   };
 
-  return NextResponse.json({ sectionAScore, sectionBScore, totalScore, maxScore, passed, attempt, solutions });
+  // The score says how much; this says where. Aggregates only — no answer,
+  // no working, nothing the worked solutions above do not already show.
+  const diagnosis = diagnoseSectionA(parsed.data.answersA);
+
+  return NextResponse.json({ sectionAScore, sectionBScore, totalScore, maxScore, passed, attempt, solutions, diagnosis });
 }

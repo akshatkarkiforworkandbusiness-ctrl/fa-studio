@@ -36,6 +36,10 @@ interface PracticeLabViewProps {
     description: string;
     lines: JournalLineInput[];
   }) => Promise<void>;
+  /** Set by the exam diagnosis: arrive on a topic rather than on MIXED. */
+  requestedTopic?: PracticeTopic | null;
+  /** Called once the request has been applied, so it is never applied twice. */
+  onTopicConsumed?: () => void;
 }
 
 interface EntryRow {
@@ -94,7 +98,9 @@ export function PracticeLabView({
   statements,
   fiscalYearEnd,
   companyName,
-  onPostJournal
+  onPostJournal,
+  requestedTopic,
+  onTopicConsumed
 }: PracticeLabViewProps) {
   const [problem, setProblem] = useState<PracticeProblem | null>(null);
   const [topic, setTopic] = useState<PracticeTopic>('MIXED');
@@ -152,6 +158,20 @@ export function PracticeLabView({
     // Regenerate only when the chart itself changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [accounts]);
+
+  // The exam diagnosis can prescribe a topic. Applied once — the parent
+  // clears the request — and only when this chart actually carries it, since
+  // a topic the company has no accounts for cannot be generated. Falling back
+  // to the current topic is the same rule the chart-change effect applies.
+  useEffect(() => {
+    if (!requestedTopic) return;
+    if (topics.includes(requestedTopic)) {
+      setTopic(requestedTopic);
+      regenerate(requestedTopic, difficulty);
+    }
+    onTopicConsumed?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [requestedTopic]);
 
   const numericOf = (eventId: string): JournalLineInput[] =>
     (rows[eventId] ?? [])

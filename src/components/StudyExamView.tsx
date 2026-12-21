@@ -1,8 +1,12 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import { ExternalLink, CheckCircle2, Award, Loader2, Timer } from 'lucide-react';
+import { ExternalLink, CheckCircle2, Award, Loader2, Timer, History, BookOpen, ArrowRight } from 'lucide-react';
 import { IFRS_STANDARDS, JURISDICTION_NOTES } from '@/lib/curriculum';
+// Type-only: erased at compile time, so the server-only module that holds the
+// marking key never enters the client bundle.
+import type { ExamDiagnosis } from '@/lib/learning-loop';
+import type { PracticeTopic } from '@/lib/practice-lab';
 
 interface SectionAQuestion {
   id: string;
@@ -44,6 +48,27 @@ export interface ExamResult {
   maxScore: number;
   passed: boolean;
   solutions?: ExamSolution;
+  /** Per-area breakdown of Section A, returned by the submit endpoint. */
+  diagnosis?: ExamDiagnosis;
+}
+
+/** The re-test queue, as served by `/api/exam/review`. */
+interface ReviewQueuePayload {
+  signedIn: boolean;
+  queue: {
+    items: Array<{
+      questionId: string;
+      topic: string;
+      areaId: string;
+      areaLabel: string;
+      timesMissed: number;
+      lastMissedAt: string;
+    }>;
+    byArea: Array<{ id: string; label: string; count: number }>;
+    total: number;
+    mastered: number;
+    attemptsConsidered: number;
+  };
 }
 
 interface StudyExamViewProps {
@@ -54,6 +79,10 @@ interface StudyExamViewProps {
     answersA: Record<string, number>,
     answersB: Record<string, string>
   ) => Promise<ExamResult>;
+  /** Practise half of the loop: open the Journal Lab on a specific topic. */
+  onPracticeTopic?: (topic: PracticeTopic) => void;
+  /** Used where the lab has no matching topic — open the tab that shows it. */
+  onGoToTab?: (tab: string) => void;
 }
 
 /**
@@ -75,7 +104,7 @@ const formatClock = (totalSeconds: number) => {
   return hours > 0 ? `${hours}:${mm}:${ss}` : `${mm}:${ss}`;
 };
 
-export function StudyExamView({ mode, completedTopics, onToggleTopic, onSubmitExam }: StudyExamViewProps) {
+export function StudyExamView({ mode, completedTopics, onToggleTopic, onSubmitExam, onPracticeTopic, onGoToTab }: StudyExamViewProps) {
   const [answersA, setAnswersA] = useState<Record<string, number>>({});
   const [answersB, setAnswersB] = useState<Record<string, string>>({});
   const [result, setResult] = useState<ExamResult | null>(null);
@@ -87,7 +116,13 @@ export function StudyExamView({ mode, completedTopics, onToggleTopic, onSubmitEx
   const [started, setStarted] = useState(false);
   const [timeLeft, setTimeLeft] = useState(EXAM_DURATION_SECONDS);
   const [expired, setExpired] = useState(false);
+  /** What is due for re-test, loaded once so the queue is visible before starting. */
+  const [review, setReview] = useState<ReviewQueuePayload | null>(null);
   const gradeRef = useRef<(() => void) | null>(null);
+  // Same indirection as `gradeRef`: the queue fetch is kicked off from an
+  // effect and from Retake, and neither should re-run when the other's
+  // closure changes.
+  const reviewRef = useRef<(() => void) | null>(null);
   // One automatic submission per attempt. Without this, a submit that fails
   // would leave `result` null, `submitting` false and `expired` true, and the
   // effect below would fire again on the next render — grading in a loop.
@@ -104,6 +139,22 @@ export function StudyExamView({ mode, completedTopics, onToggleTopic, onSubmitEx
   }
 
   gradeRef.current = grade;
+
+  // The queue needs the marking key to know what was wrong, so it comes from
+  // the server. A guest gets `signedIn: false` and is told to sign in rather
+  // than shown an empty queue that reads as "nothing to review".
+  async function loadReview() {
+    try {
+      const res = await fetch('/api/exam/review', { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = (await res.json()) as ReviewQueuePayload;
+      if (typeof data?.queue?.total === 'number') setReview(data);
+    } catch {
+      // A missing queue must never block the paper itself.
+    }
+  }
+
+  reviewRef.current = loadReview;
 
   // Ticking clock. Paused once the paper has been graded, because a result
   // already on screen means the attempt is over and the countdown would only
@@ -148,6 +199,14 @@ export function StudyExamView({ mode, completedTopics, onToggleTopic, onSubmitEx
     return () => {
       cancelled = true;
     };
+  }, [mode]);
+
+  // Loaded once per tab so the queue is visible before the paper starts, and
+  // refreshed by Retake so the numbers on screen are never from a stale attempt.
+  useEffect(() => {
+    if (mode !== 'exam') return;
+    reviewRef.current?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode]);
 
   if (mode === 'study') {
@@ -256,6 +315,7 @@ export function StudyExamView({ mode, completedTopics, onToggleTopic, onSubmitEx
 
   const solutionA = new Map((result?.solutions?.sectionA ?? []).map(s => [s.id, s]));
   const solutionB = new Map((result?.solutions?.sectionB ?? []).map(s => [s.id, s]));
+  const diagnosis = result?.diagnosis;
 
   return (
     <div className="space-y-6 max-w-4xl">
@@ -302,6 +362,57 @@ export function StudyExamView({ mode, completedTopics, onToggleTopic, onSubmitEx
       {!paper && !loadError && (
         <div className="flex items-center gap-2 p-4 rounded-2xl bg-slate-50 border border-slate-200 text-sm text-slate-600" aria-live="polite">
           <Loader2 className="w-4 h-4 animate-spin" /> Loading exam paper…
+        </div>
+      )}
+
+      {paper && !started && !result && review && (
+        <div
+          className={`rounded-2xl border p-5 shadow-xs space-y-3 ${
+            review.signedIn && review.queue.total > 0
+              ? 'border-amber-200 bg-amber-50/70'
+              : 'border-slate-200 bg-white'
+          }`}
+        >
+          <div className="flex items-start gap-3">
+            <span
+              className={`mt-0.5 inline-flex items-center justify-center w-8 h-8 rounded-lg shrink-0 ${
+                review.signedIn && review.queue.total > 0 ? 'bg-amber-100 text-amber-700' : 'bg-slate-100 text-slate-600'
+              }`}
+            >
+              <History className="w-4 h-4" aria-hidden="true" />
+            </span>
+            <div className="min-w-0">
+              <h3 className="text-sm font-bold text-slate-900">
+                {!review.signedIn
+                  ? 'Sign in to keep a review queue'
+                  : review.queue.total > 0
+                    ? `${review.queue.total} question${review.queue.total === 1 ? '' : 's'} due for re-test`
+                    : 'Nothing due for re-test'}
+              </h3>
+              <p className="text-xs text-slate-600 leading-relaxed mt-1 max-w-2xl">
+                {!review.signedIn
+                  ? 'Your attempt history lives on your account. Without one the paper still grades, but nothing carries over — no diagnosis, no queue, nothing to re-test.'
+                  : review.queue.total > 0
+                    ? 'Every question whose most recent answer was wrong. Answer it correctly once and it leaves the queue — sitting the full paper again is the re-test.'
+                    : review.queue.attemptsConsidered === 0
+                      ? 'Nothing attempted yet. The queue fills in after your first paper and drains as you prove yourself.'
+                      : `All ${review.queue.mastered} question${review.queue.mastered === 1 ? '' : 's'} you have attempted are currently proven. The full paper is the re-test.`}
+              </p>
+            </div>
+          </div>
+
+          {review.signedIn && review.queue.total > 0 && (
+            <ul className="flex flex-wrap gap-2">
+              {review.queue.byArea.map(a => (
+                <li
+                  key={a.id}
+                  className="rounded-full border border-amber-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-amber-900 tabular-nums"
+                >
+                  {a.label} · {a.count}
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       )}
 
@@ -360,7 +471,122 @@ export function StudyExamView({ mode, completedTopics, onToggleTopic, onSubmitEx
               <p className="text-xs">Total: {result.totalScore}/{result.maxScore} ({Math.round((result.totalScore / result.maxScore) * 100)}%) · Sec A: {result.sectionAScore}/70 · Sec B: {result.sectionBScore}/30</p>
             </div>
           </div>
-          <button type="button" onClick={() => { setResult(null); setAnswersA({}); setAnswersB({}); setStarted(false); setTimeLeft(EXAM_DURATION_SECONDS); setExpired(false); autoSubmittedRef.current = false; }} className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-xs font-semibold text-slate-800">Retake</button>
+          <button type="button" onClick={() => { setResult(null); setAnswersA({}); setAnswersB({}); setStarted(false); setTimeLeft(EXAM_DURATION_SECONDS); setExpired(false); autoSubmittedRef.current = false; reviewRef.current?.(); }} className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-xs font-semibold text-slate-800">Retake</button>
+        </div>
+      )}
+
+      {diagnosis && (
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h3 className="text-sm font-bold text-slate-900">Diagnosis by syllabus area</h3>
+              <p className="text-xs text-slate-600 leading-relaxed mt-1 max-w-2xl">
+                Section A scored by area instead of one lump. Work the priorities in order — read
+                the note, generate a question on the topic, then retake. An area drops off the
+                list once it reaches 75%.
+              </p>
+            </div>
+            <div className="text-right shrink-0 space-y-1.5">
+              <div>
+                <div className="text-lg font-extrabold tabular-nums text-slate-900">
+                  {diagnosis.secureCount}/{diagnosis.areas.length}
+                </div>
+                <div className="text-[11px] font-bold uppercase tracking-wide text-slate-500">areas secure</div>
+              </div>
+              {paper && diagnosis.answered < paper.sectionA.length && (
+                <div className="text-[11px] text-slate-600">
+                  <span className="font-bold text-slate-800 tabular-nums">{diagnosis.answered}</span>
+                  {' / '}{paper.sectionA.length} attempted — anything not reached scores as a miss
+                </div>
+              )}
+            </div>
+          </div>
+
+          <ul className="space-y-2.5">
+            {diagnosis.areas.map(area => {
+              const { practiceTopic, suggestTab } = area;
+              const note = area.standardCode
+                ? IFRS_STANDARDS.find(s => s.code === area.standardCode)
+                : undefined;
+              const tone =
+                area.verdict === 'SECURE'
+                  ? { badge: 'bg-emerald-100 text-emerald-800', bar: 'bg-emerald-500', word: 'Secure' }
+                  : area.verdict === 'NEEDS_WORK'
+                    ? { badge: 'bg-amber-100 text-amber-800', bar: 'bg-amber-500', word: 'Needs work' }
+                    : { badge: 'bg-rose-100 text-rose-800', bar: 'bg-rose-500', word: 'Weak' };
+              const tabWord = suggestTab === 'ledger' ? 'the journal & ledger' : 'the statements';
+
+              return (
+                <li key={area.id} className="rounded-xl border border-slate-200 p-3.5 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <span className="text-xs font-bold text-slate-900">{area.label}</span>
+                      <span className="ml-2 text-[11px] text-slate-500">{area.chapter}</span>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${tone.badge}`}>
+                        {tone.word}
+                      </span>
+                      <span className="text-xs font-bold tabular-nums text-slate-800">
+                        {area.correct}/{area.total}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden" aria-hidden="true">
+                    <div
+                      className={`h-full rounded-full ${tone.bar}`}
+                      style={{ width: `${area.percent}%` }}
+                    />
+                  </div>
+
+                  {area.missedTopics.length > 0 && (
+                    <p className="text-[11px] text-slate-600">
+                      <span className="font-semibold text-slate-700">Missed:</span>{' '}
+                      {area.missedTopics.join(' · ')}
+                    </p>
+                  )}
+
+                  {area.verdict !== 'SECURE' && (note || practiceTopic || suggestTab) && (
+                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                      {note && (
+                        <a
+                          href={note.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:border-brand-500 hover:text-brand-700"
+                        >
+                          <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />
+                          {note.code} — read the note
+                          <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                        </a>
+                      )}
+                      {practiceTopic && onPracticeTopic && (
+                        <button
+                          type="button"
+                          onClick={() => onPracticeTopic(practiceTopic)}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-brand-700 hover:bg-brand-800 px-2.5 py-1.5 text-[11px] font-semibold text-white shadow-xs"
+                        >
+                          Generate a question on this
+                          <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                      )}
+                      {!practiceTopic && suggestTab && onGoToTab && (
+                        <button
+                          type="button"
+                          onClick={() => onGoToTab(suggestTab)}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:border-brand-500 hover:text-brand-700"
+                        >
+                          Open {tabWord}
+                          <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
         </div>
       )}
 
