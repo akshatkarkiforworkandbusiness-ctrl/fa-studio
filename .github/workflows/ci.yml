@@ -110,6 +110,11 @@ jobs:
       - name: Audit-trail test (reversal-test.mjs)
         run: node scripts/reversal-test.mjs
 
+      # Exam Journal Lab: solve an entry, post it, and confirm the financial
+      # statements move on the same render — the posting-is-instant guarantee.
+      - name: Exam Journal Lab browser test (practice-lab-e2e.mjs)
+        run: node scripts/practice-lab-e2e.mjs
+
       - name: Server log on failure
         if: failure()
         run: cat server.log || true

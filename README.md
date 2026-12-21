@@ -28,6 +28,13 @@ Modelled on modern cloud bookkeeping workflows and the
 - **Internship missions** — each company opens with a manager's brief and six guided close steps,
   each tied to an ACCA chapter, with "back-on-track" journals that post the correct entry and
   explain the reasoning.
+- **Exam Journal Lab** — generates complex exam-style journals and period-end adjustments from a
+  seeded pool, so no two questions are alike. The student works the entry against a progressive
+  three-rung hint ladder, checks it for partial credit, and posts it to the live ledger — where the
+  financial statements recompute immediately. **Model answers are computed by the same tested
+  builders the rest of the app uses, never typed in by hand**, and every event is generated against
+  the chart of accounts it will post to: `2120` is *Accruals* in one company and *Deferred
+  Subscription Revenue* in another, so events are probed by account name as well as code.
 - **ACCA FA study hub & CBE simulator** — grounded in the
   [ACCA FA/FFA September 2026 – June 2027 syllabus](https://www.accaglobal.com/content/dam/acca/global/PDF-students/fia/studyguides/fa_ffa_s26_j27_syllabus_and_study_guide.pdf)
   and official IFRS Foundation standards.
@@ -60,6 +67,7 @@ Demo login: `student@fastudio.app` / `fastudio2025`.
 | `npm run db:push` / `db:seed` / `db:studio` | Prisma schema, seed data, database GUI |
 | `node scripts/smoke.mjs` | Live API contract test — run against a started server |
 | `node scripts/reversal-test.mjs` | Reversal / audit-trail test — run against a started server |
+| `node scripts/practice-lab-e2e.mjs` | Headless-Chrome test of the Exam Journal Lab — solves and posts every entry, then asserts the statements moved |
 
 ## Architecture
 
@@ -129,7 +137,7 @@ on every pull request:
 | Job | Steps |
 | --- | --- |
 | **quality** | `npm ci` → `prisma generate` → `lint` → `tsc --noEmit` → `npm test` |
-| **e2e** | `npm ci` → `prisma db push` → `next build` → start the production server → `smoke.mjs` (10 contract checks) → `reversal-test.mjs` (22 audit-trail checks) |
+| **e2e** | `npm ci` → `prisma db push` → `next build` → start the production server → `smoke.mjs` (10 contract checks) → `reversal-test.mjs` (22 audit-trail checks) → `practice-lab-e2e.mjs` (browser test: solve, post, statements move) |
 
 The e2e job runs against a `postgres:16-alpine` service container — the same
 provider as production, so these tests exercise the real `Decimal` and

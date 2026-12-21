@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   LayoutDashboard, Briefcase, Landmark, FileText, HardDrive, BookOpen, BarChart3,
   GraduationCap, ClipboardCheck, LogIn, LogOut, Building2, Menu, CalendarClock,
-  Receipt, Lightbulb, Link2
+  Receipt, Lightbulb, Link2, NotebookPen
 } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
 import { AuthModal, type AuthUser } from './AuthModal';
@@ -20,6 +20,7 @@ import { RevenueContractView } from './RevenueContractView';
 import { IntangibleAssetsView } from './IntangibleAssetsView';
 import { ControlsView } from './ControlsView';
 import { StudyExamView } from './StudyExamView';
+import { PracticeLabView } from './PracticeLabView';
 import {
   computeGeneralLedger, computeFinancialStatements, computeCashFlowStatement,
   calculateAnnualDepreciation,
@@ -647,6 +648,7 @@ export function AppShell() {
     { id: 'revenue', label: 'IFRS 15 Revenue', icon: Receipt },
     { id: 'intangibles', label: 'IAS 38 Intangibles', icon: Lightbulb },
     { id: 'ledger', label: 'Journals & Ledger', icon: BookOpen },
+    { id: 'practice', label: 'Exam Journal Lab', icon: NotebookPen },
     { id: 'statements', label: 'IFRS 18 Statements', icon: BarChart3 },
     { id: 'controls', label: 'Controls & Suspense', icon: Link2 },
     { id: 'study', label: 'IFRS Study Hub', icon: GraduationCap },
@@ -840,6 +842,16 @@ export function AppShell() {
               journals={activeCompany.journals}
               onPostJournal={handlePostJournal}
               onReverseJournal={handleReverseJournal}
+            />
+          )}
+          {activeTab === 'practice' && (
+            <PracticeLabView
+              accounts={activeCompany.accounts}
+              ledger={ledger}
+              statements={statements}
+              fiscalYearEnd={activeCompany.fiscalYearEnd}
+              companyName={activeCompany.name}
+              onPostJournal={handlePostJournal}
             />
           )}
           {activeTab === 'controls' && (
