@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   LayoutDashboard, Briefcase, Landmark, FileText, HardDrive, BookOpen, BarChart3,
   GraduationCap, ClipboardCheck, LogIn, LogOut, Building2, Menu, CalendarClock,
-  Receipt, Lightbulb, Link2, NotebookPen
+  Receipt, Lightbulb, Link2, NotebookPen, FileCheck2
 } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
 import { AuthModal, type AuthUser } from './AuthModal';
@@ -15,6 +15,7 @@ import { InvoicesBillsView, type InvoiceRecord } from './InvoicesBillsView';
 import { FixedAssetsView, type FixedAssetRecord } from './FixedAssetsView';
 import { LedgerWorkbenchView } from './LedgerWorkbenchView';
 import { FinancialStatementsView } from './FinancialStatementsView';
+import { WorkingPapersView } from './WorkingPapersView';
 import { PeriodEndView } from './PeriodEndView';
 import { RevenueContractView } from './RevenueContractView';
 import { IntangibleAssetsView } from './IntangibleAssetsView';
@@ -658,6 +659,7 @@ export function AppShell() {
     { id: 'ledger', label: 'Journals & Ledger', icon: BookOpen },
     { id: 'practice', label: 'Exam Journal Lab', icon: NotebookPen },
     { id: 'statements', label: 'IFRS 18 Statements', icon: BarChart3 },
+    { id: 'working-papers', label: 'Working Papers', icon: FileCheck2 },
     { id: 'controls', label: 'Controls & Suspense', icon: Link2 },
     { id: 'study', label: 'IFRS Study Hub', icon: GraduationCap },
     { id: 'exam', label: 'ACCA FA CBE Exam', icon: ClipboardCheck }
@@ -874,6 +876,13 @@ export function AppShell() {
           )}
           {activeTab === 'statements' && (
             <FinancialStatementsView companyName={activeCompany.name} statements={statements} cashFlow={cashFlow} />
+          )}
+          {activeTab === 'working-papers' && (
+            <WorkingPapersView
+              companyName={activeCompany.name}
+              ledger={reportingLedger}
+              statements={statements}
+            />
           )}
           {(activeTab === 'study' || activeTab === 'exam') && (
             <StudyExamView

@@ -45,6 +45,12 @@ Modelled on modern cloud bookkeeping workflows and the
   answer was wrong, most-missed first. The queue is derived from attempt history rather than a
   separate table, so it drains on its own as the student proves themselves; an area clears once it
   reaches 75%.
+- **Working papers** — the artefact a real accountant hands over: the trial balance, and a lead
+  schedule behind every line of the statements naming the accounts and trial-balance references it
+  is built from. Tickmarks record how each figure was proved — `T` agreed to trial balance, `F`
+  footed, `X` cross-referenced — and five tie-outs must pass for the set to be trustworthy.
+  Nothing is asserted by hand: every line is recomputed from the ledger and checked against what
+  the statement reports, so a mismatch turns up in red rather than quietly agreeing with itself.
 
 ## Quick start
 
@@ -76,6 +82,7 @@ Demo login: `student@fastudio.app` / `fastudio2025`.
 | `node scripts/reversal-test.mjs` | Reversal / audit-trail test — run against a started server |
 | `node scripts/practice-lab-e2e.mjs` | Headless-Chrome test of the Exam Journal Lab — solves and posts every entry, then asserts the statements moved |
 | `node scripts/learning-loop-e2e.mjs` | Headless-Chrome test of the learning loop — re-test queue before the paper, by-area diagnosis after it, prescription into the Journal Lab |
+| `node scripts/working-papers-e2e.mjs` | Headless-Chrome test of the working papers — tie-outs, trial balance footing, lead schedule lines and tickmarks |
 
 ## Architecture
 
@@ -145,7 +152,7 @@ on every pull request:
 | Job | Steps |
 | --- | --- |
 | **quality** | `npm ci` → `prisma generate` → `lint` → `tsc --noEmit` → `npm test` |
-| **e2e** | `npm ci` → `prisma db push` → `next build` → start the production server → `smoke.mjs` (25 contract checks) → `reversal-test.mjs` (23 audit-trail checks) → `practice-lab-e2e.mjs` (browser test: solve, post, statements move) → `learning-loop-e2e.mjs` (browser test: queue, diagnosis, prescription) |
+| **e2e** | `npm ci` → `prisma db push` → `next build` → start the production server → `smoke.mjs` (25 contract checks) → `reversal-test.mjs` (23 audit-trail checks) → `practice-lab-e2e.mjs` (browser test: solve, post, statements move) → `learning-loop-e2e.mjs` (browser test: queue, diagnosis, prescription) → `working-papers-e2e.mjs` (browser test: tie-outs, trial balance, lead schedule) |
 
 The e2e job runs against a `postgres:16-alpine` service container — the same
 provider as production, so these tests exercise the real `Decimal` and
