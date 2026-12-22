@@ -50,7 +50,7 @@ async function main() {
 
   // 1. Journals must reject account codes that are not on the chart.
   const ghost = await post('/journals', { reference: 'G', date: '2025-12-31', description: 'x',
-    lines: [{ accountCode: '9999-NOPE', debit: 500, credit: 0 }, { accountCode: '2120', debit: 0, credit: 500 }] });
+    lines: [{ accountCode: '9999-NOPE', debit: 500, credit: 0 }, { accountCode: '2130', debit: 0, credit: 500 }] });
   check('ghost account rejected', ghost.status, 400);
 
   // 2. A bank line must not settle against a document of a different amount.

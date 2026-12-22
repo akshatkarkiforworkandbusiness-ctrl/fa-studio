@@ -40,7 +40,7 @@ async function main() {
     reference: 'ADJ-1', date: '2025-12-31', description: 'accrual',
     lines: [
       { accountCode: '5300', debit: 1450, credit: 0 },
-      { accountCode: '2120', debit: 0, credit: 1450 }
+      { accountCode: '2130', debit: 0, credit: 1450 }
     ]
   });
   check('post manual journal', j.status, 201);
