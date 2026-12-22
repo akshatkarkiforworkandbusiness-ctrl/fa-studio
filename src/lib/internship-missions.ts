@@ -168,7 +168,7 @@ export const INTERNSHIP_MISSIONS: Record<string, CompanyInternshipMission> = {
       {
         id: 'ret-4',
         order: 4,
-        outcome: { kind: 'ACCOUNT_BALANCE', accountCode: '2120', equals: 2650 },
+        outcome: { kind: 'ACCOUNT_BALANCE', accountCode: '2130', equals: 2650 },
         title: 'Post December Utilities Accrual ($1,450)',
         workplaceTask: 'Post a manual adjusting journal for unbilled December store electricity of $1,450 (Dr 5300 Utilities / Cr 2120 Accruals). Accruals (2120) then stand at $2,650 ($1,200 b/f + $1,450).',
         accaChapter: 'Ch. 9 Accruals & Prepayments',
@@ -184,7 +184,7 @@ export const INTERNSHIP_MISSIONS: Record<string, CompanyInternshipMission> = {
           description: 'Year-end accrued December electricity bill',
           lines: [
             { accountCode: '5300', debit: 1450, credit: 0 },
-            { accountCode: '2120', debit: 0, credit: 1450 }
+            { accountCode: '2130', debit: 0, credit: 1450 }
           ]
         }
       },
@@ -576,7 +576,7 @@ export const TOPIC_TRACKS: Partial<Record<TopicId, MissionStep[]>> = {
         description: 'Accrue December bank charges not yet invoiced',
         lines: [
           { accountCode: '5500', debit: 120, credit: 0 },
-          { accountCode: '2100', debit: 0, credit: 120 }
+          { accountCode: '2130', debit: 0, credit: 120 }
         ]
       }
     },

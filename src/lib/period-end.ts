@@ -120,7 +120,7 @@ export function buildAccrualJournal(input: {
     sourceType: 'MANUAL',
     lines: [
       { accountCode: input.expenseAccount, debit: amount, credit: 0 },
-      { accountCode: input.accrualAccount ?? '2120', debit: 0, credit: amount }
+      { accountCode: input.accrualAccount ?? '2130', debit: 0, credit: amount }
     ]
   };
 }

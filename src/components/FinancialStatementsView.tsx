@@ -48,6 +48,12 @@ export function FinancialStatementsView({
           {statements.operatingExpenses.map(e => (
             <div key={e.code} className="flex justify-between pl-4 text-slate-600"><span>{e.name}</span><span>{fmt(-e.amount)}</span></div>
           ))}
+          {/* IFRS 18.52 puts a disposal gain in the operating category —
+              there is no "other income and expenses" category to put it in —
+              and below gross profit, so it never inflates that subtotal. */}
+          <div className="flex justify-between pl-4 text-slate-600">
+            <span>Gain / (Loss) on Disposal of Assets</span><span>{fmt(statements.otherIncome)}</span>
+          </div>
           <div className="flex justify-between font-bold text-slate-900 pt-1 border-t border-slate-200">
             <span>{mode === 'ifrs18' ? 'Operating Profit (IFRS 18 Subtotal)' : 'Profit from Operations'}</span>
             <span>{fmt(statements.operatingProfit)}</span>
@@ -63,11 +69,6 @@ export function FinancialStatementsView({
 
           {mode === 'ifrs18' && <div className="text-[11px] font-bold uppercase text-amber-700 pt-2">Financing Category</div>}
           <div className="flex justify-between pl-4 text-slate-600"><span>Finance Costs</span><span>{fmt(-statements.financeCosts)}</span></div>
-
-          {mode === 'ifrs18' && <div className="text-[11px] font-bold uppercase text-teal-700 pt-2">Other Income / (Expenses)</div>}
-          <div className="flex justify-between pl-4 text-slate-600">
-            <span>Gain / (Loss) on Disposal of Assets</span><span>{fmt(statements.otherIncome)}</span>
-          </div>
 
           <div className="flex justify-between font-bold text-slate-900 pt-1 border-t border-slate-200">
             <span>Profit Before Income Taxes</span><span>{fmt(statements.profitBeforeIncomeTax)}</span>

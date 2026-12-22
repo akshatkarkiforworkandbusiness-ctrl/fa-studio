@@ -2,12 +2,13 @@
  * IAS 38 Intangible Assets — the recognition gate for internally generated
  * intangibles, and the amortisation of what gets through it.
  *
- * The gate is the heart of the standard. IAS 38.54 splits internally
- * generated work into research and development: research is expensed as it
- * is incurred, because the entity cannot yet show a future economic benefit
- * from it. Development may be capitalised — but only while every one of the
- * six criteria in IAS 38.57 is met, and only from the moment the first of
- * them is met (IAS 38.56).
+ * The gate is the heart of the standard. IAS 38.54 classifies internally
+ * generated work by phase, research and development, and IAS 38.55 expenses
+ * research as it is incurred: until the development phase begins, the entity
+ * cannot yet show that an intangible asset exists which will generate
+ * probable future economic benefits. Development may be capitalised — but
+ * only once all six criteria in IAS 38.57 are met, and only from the date
+ * they are met (IAS 38.56).
  *
  * The criteria are a conjunction, not a score. Five out of six is expensing,
  * not a near miss: IAS 38.57 says "all of the following".

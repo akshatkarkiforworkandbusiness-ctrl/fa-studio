@@ -17,11 +17,12 @@
  *    drift away from the standard it is supposed to teach.
  *
  * 2. **Events adapt to the chart they are generated against.** The three
- *    scenarios do not share one chart: `2120` is *Accruals* in Retail,
- *    *Deferred Subscription Revenue* in SaaS and does not exist in Atlas.
- *    An event is therefore only generated when the accounts it needs are
- *    present **and** carry the meaning the event assumes, which is why
- *    account probes match on name as well as code.
+ *    scenarios do not share one chart: `2120` is *Deferred Subscription
+ *    Revenue* in SaaS and does not exist in Retail or Atlas, so the same
+ *    code can mean a liability of one kind in one chart and nothing at all
+ *    in another. An event is therefore only generated when the accounts it
+ *    needs are present **and** carry the meaning the event assumes, which is
+ *    why account probes match on name as well as code.
  *
  * Figures are chosen so every intermediate step divides exactly, because a
  * hint that displays a rounded number while the model answer holds an exact
@@ -220,10 +221,11 @@ function usd(n: number): string {
 /* ------------------------------------------------------------------ *
  * Chart probes
  *
- * Code alone is not enough to identify an account: `2120` is Accruals in
- * one scenario and deferred revenue in another, and is missing from a
- * third. An event may only be generated when the account both exists and
- * means what the event assumes.
+ * Code alone is not enough to identify an account: `2120` is deferred
+ * revenue in one scenario and missing from the other two, so a probe keyed
+ * on the code alone would read it as an accruals account exactly where it
+ * is not one. An event may only be generated when the account both exists
+ * and means what the event assumes.
  * ------------------------------------------------------------------ */
 
 interface GenCtx {

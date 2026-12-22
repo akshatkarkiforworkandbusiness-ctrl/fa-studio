@@ -171,7 +171,8 @@ test('accounts are probed by name, not by code, so 2120 never means two things',
   const saas = ctxFor('cloudpulse-saas');
   const atlas = ctxFor('atlas-manufacturing');
 
-  // Retail's 2120 is Accruals: it supports accruals, not deferred revenue.
+  // Retail's accruals sit at 2130, so it supports accruals but has no account
+  // carrying an income-deferral meaning.
   const retailAccrual = generatePracticeProblem({
     accounts: retail.accounts,
     topic: 'ACCRUALS',
@@ -189,17 +190,20 @@ test('accounts are probed by name, not by code, so 2120 never means two things',
   });
   assert.equal(retailRevenue, null, 'retail has no deferred income account, so no revenue event');
 
-  // Atlas has no 2120 at all and no prepayments account.
+  // Atlas carries a dedicated accruals account, so the accrual story
+  // generates there too.
   const atlasAccruals = generatePracticeProblem({
     accounts: atlas.accounts,
     topic: 'ACCRUALS',
     seed: 3,
     fiscalYearEnd: '2025-12-31'
   });
-  assert.equal(atlasAccruals, null, 'atlas supports neither accruals nor prepayments');
+  assert.ok(atlasAccruals, 'atlas carries 2130 Accruals, so accruals generate');
+  assert.ok(atlasAccruals.events.some(e => e.id === 'accrual'));
 
-  // SaaS's 2120 is Deferred Subscription Revenue: it supports revenue, not
-  // accruals, even though the code is the same.
+  // SaaS's 2120 is Deferred Subscription Revenue, so REVENUE finds it — and
+  // ACCRUALS has to reach 2130 by name rather than mistaking that code for
+  // the accruals account it once was in Retail.
   const saasRevenue = generatePracticeProblem({
     accounts: saas.accounts,
     topic: 'REVENUE',
@@ -215,10 +219,17 @@ test('accounts are probed by name, not by code, so 2120 never means two things',
     seed: 3,
     fiscalYearEnd: '2025-12-31'
   });
-  assert.ok(saasAccrual, 'saas should still support prepayments');
+  assert.ok(saasAccrual, 'saas should support accruals');
+  const accrualEvent = saasAccrual.events.find(e => e.id === 'accrual');
+  assert.ok(accrualEvent, 'saas should generate the accrual story itself');
+  const accrualLines = accrualEvent.expected(saas);
   assert.ok(
-    !saasAccrual.events.some(e => e.id === 'accrual'),
-    'saas has no accruals account despite sharing code 2120'
+    accrualLines.some(l => l.accountCode === '2130' && l.credit > 0),
+    'the accrual credits 2130, found by name rather than by a code'
+  );
+  assert.ok(
+    !accrualLines.some(l => l.accountCode === '2120'),
+    'the accrual must never touch 2120, which in SaaS is deferred revenue'
   );
 });
 

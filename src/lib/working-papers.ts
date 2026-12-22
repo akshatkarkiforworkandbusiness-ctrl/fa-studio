@@ -247,18 +247,24 @@ export function buildWorkingPapers(
     accountLine('PL.4', 'Total operating expenses', 'P&L', [], statements.totalOpex);
   }
 
-  subtotalLine('PL.5', 'Operating profit', 'P&L',
-    [{ ref: 'PL.3', sign: 1 }, { ref: 'PL.4', sign: -1 }], statements.operatingProfit);
+  // IFRS 18.52's residual rule puts a disposal gain in the operating
+  // category, so it belongs above the operating profit subtotal rather than
+  // in a bucket of its own between profit before financing and profit before
+  // tax. It does not touch gross profit — that subtotal is struck first.
+  accountLine('PL.5', 'Gain / (loss) on disposal of assets', 'P&L',
+    natural(withSubtype(ledger, 'OTHER')), statements.otherIncome);
+  subtotalLine('PL.6', 'Operating profit', 'P&L',
+    [{ ref: 'PL.3', sign: 1 }, { ref: 'PL.4', sign: -1 }, { ref: 'PL.5', sign: 1 }],
+    statements.operatingProfit);
 
-  accountLine('PL.6', 'Investment income', 'P&L', natural(withSubtype(ledger, 'INV_INC')), statements.investIncome);
-  subtotalLine('PL.7', 'Profit before financing', 'P&L',
-    [{ ref: 'PL.5', sign: 1 }, { ref: 'PL.6', sign: 1 }], statements.profitBeforeFinancing);
+  accountLine('PL.7', 'Investment income', 'P&L', natural(withSubtype(ledger, 'INV_INC')), statements.investIncome);
+  subtotalLine('PL.8', 'Profit before financing and income taxes', 'P&L',
+    [{ ref: 'PL.6', sign: 1 }, { ref: 'PL.7', sign: 1 }], statements.profitBeforeFinancing);
 
-  accountLine('PL.8', 'Finance costs', 'P&L', natural(withSubtype(ledger, 'FIN')), statements.financeCosts);
-  accountLine('PL.9', 'Other income / (expenses)', 'P&L', natural(withSubtype(ledger, 'OTHER')), statements.otherIncome);
+  // IFRS 18.71: the gap between these two subtotals is financing only.
+  accountLine('PL.9', 'Finance costs', 'P&L', natural(withSubtype(ledger, 'FIN')), statements.financeCosts);
   subtotalLine('PL.10', 'Profit before income tax', 'P&L',
-    [{ ref: 'PL.7', sign: 1 }, { ref: 'PL.8', sign: -1 }, { ref: 'PL.9', sign: 1 }],
-    statements.profitBeforeIncomeTax);
+    [{ ref: 'PL.8', sign: 1 }, { ref: 'PL.9', sign: -1 }], statements.profitBeforeIncomeTax);
 
   accountLine('PL.11', 'Income tax expense', 'P&L', natural(withSubtype(ledger, 'TAX')), statements.incomeTaxExpense);
   subtotalLine('PL.12', 'Profit for the period', 'P&L',

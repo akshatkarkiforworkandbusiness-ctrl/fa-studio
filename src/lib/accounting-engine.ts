@@ -49,10 +49,14 @@ export interface FinancialStatements {
   profitBeforeFinancing: number;
   financeCosts: number;
   /**
-   * Gains and expenses outside operating profit and investing income —
-   * chiefly the gain or loss on disposal of a non-current asset (IAS 16.68).
-   * Shown as its own IFRS 18 category so a disposal does not inflate gross
-   * profit, while still reaching profit for the period.
+   * The gain or loss on disposal of a non-current asset (IAS 16.68).
+   *
+   * IFRS 18.47 gives the profit or loss five categories — operating,
+   * investing, financing, income taxes and discontinued operations — and no
+   * "other income and expenses" bucket. Disposing of an operating asset is
+   * none of the last four, so the residual rule in IFRS 18.52 classifies it
+   * as operating, which is why `operatingProfit` includes it. It still sits
+   * below gross profit: that subtotal is struck before it.
    */
   otherIncome: number;
   /** IFRS 18: profit before income taxes. */
@@ -251,15 +255,20 @@ export function computeFinancialStatements(ledger: Record<string, ComputedAccoun
     .map(a => ({ code: a.code, name: a.name, amount: a.balance }));
   const totalOpex = operatingExpenses.reduce((s, e) => s + e.amount, 0);
 
-  const operatingProfit = grossProfit - totalOpex;
+  // A gain or loss on disposing of an operating non-current asset is not
+  // investing (the asset does not generate a return independently of the
+  // business), not financing, not tax and not discontinued — so the residual
+  // rule in IFRS 18.52 classifies it as operating. It therefore has to sit
+  // above the operating profit subtotal, and profit or loss before financing
+  // and income taxes (IFRS 18.71) picks it up through operating profit
+  // rather than through a category of its own.
+  const otherIncome = all.filter(a => a.subtype === 'OTHER').reduce(safeSum, 0);
+  const operatingProfit = grossProfit - totalOpex + otherIncome;
   const investIncome = all.filter(a => a.subtype === 'INV_INC').reduce((s, a) => s + a.balance, 0);
   const profitBeforeFinancing = operatingProfit + investIncome;
   const financeCosts = all.filter(a => a.subtype === 'FIN').reduce(safeSum, 0);
-  // IFRS 18: other income and expenses sit outside operating profit and
-  // investing income, but inside profit before income taxes — a disposal gain
-  // is taxable, so it must be included before the tax category is struck.
-  const otherIncome = all.filter(a => a.subtype === 'OTHER').reduce(safeSum, 0);
-  const profitBeforeIncomeTax = profitBeforeFinancing - financeCosts + otherIncome;
+  // The gap between these two subtotals is the financing category alone.
+  const profitBeforeIncomeTax = profitBeforeFinancing - financeCosts;
   // IFRS 18 requires income tax to be presented as its own category between
   // profit before income taxes and profit for the period. Accounts with
   // subtype 'TAX' feed it; charts that carry no income tax account simply

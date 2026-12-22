@@ -54,7 +54,7 @@ const accrual: JournalEntryRecord = {
   sourceType: 'MANUAL',
   lines: [
     { accountCode: '5300', debit: 1450, credit: 0 },
-    { accountCode: '2120', debit: 0, credit: 1450 }
+    { accountCode: '2130', debit: 0, credit: 1450 }
   ]
 };
 
@@ -65,7 +65,7 @@ const smallAccrual: JournalEntryRecord = {
   description: 'A smaller accrual',
   lines: [
     { accountCode: '5300', debit: 100, credit: 0 },
-    { accountCode: '2120', debit: 0, credit: 100 }
+    { accountCode: '2130', debit: 0, credit: 100 }
   ]
 };
 
@@ -141,14 +141,14 @@ test('reversing the accrual takes the step back off', () => {
     reversalOf: 'j-accrual',
     lines: [
       { accountCode: '5300', debit: 0, credit: 1450 },
-      { accountCode: '2120', debit: 1450, credit: 0 }
+      { accountCode: '2130', debit: 1450, credit: 0 }
     ]
   };
 
   const status = evaluateMissionSteps(
     snapshotFor('meridian-retail', { journals: [original, reversal] })
   );
-  assert.equal(status['ret-4'], false, 'a reversed accrual leaves 2120 at 1,200');
+  assert.equal(status['ret-4'], false, 'a reversed accrual leaves 2130 at 1,200');
 });
 
 test('the sales-tax step wants 2110 to close at 3,400', () => {

@@ -184,11 +184,11 @@ test('An accrual is balanced and its reversing entry nets to nil', () => {
   });
   assert.ok(validateJournalBalance(accrual.lines).valid);
   assert.equal(accrual.lines.find(l => l.accountCode === '5300')!.debit, 1450);
-  assert.equal(accrual.lines.find(l => l.accountCode === '2120')!.credit, 1450);
+  assert.equal(accrual.lines.find(l => l.accountCode === '2130')!.credit, 1450);
 
   const reversal = buildAccrualReversal(accrual);
   assert.ok(validateJournalBalance(reversal.lines).valid);
-  assert.equal(reversal.lines.find(l => l.accountCode === '2120')!.debit, 1450);
+  assert.equal(reversal.lines.find(l => l.accountCode === '2130')!.debit, 1450);
   assert.equal(reversal.lines.find(l => l.accountCode === '5300')!.credit, 1450);
 
   // Accrued + reversed = nothing: the estimate never leaves a residue.
@@ -196,7 +196,7 @@ test('An accrual is balanced and its reversing entry nets to nil', () => {
     MULTI_COMPANY_SCENARIOS[0].accounts,
     [{ id: 'a', ...accrual }, { id: 'r', ...reversal }]
   );
-  assert.equal(ledger['2120'].balance, MULTI_COMPANY_SCENARIOS[0].accounts.find(a => a.code === '2120')!.openingCr);
+  assert.equal(ledger['2130'].balance, MULTI_COMPANY_SCENARIOS[0].accounts.find(a => a.code === '2130')!.openingCr);
   assert.equal(ledger['5300'].balance, MULTI_COMPANY_SCENARIOS[0].accounts.find(a => a.code === '5300')!.openingDr);
 });
 

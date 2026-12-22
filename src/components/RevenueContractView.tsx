@@ -425,8 +425,14 @@ export function RevenueContractView({ accounts, onPostJournal }: RevenueContract
               </tfoot>
             </table>
             <p className="pt-2 text-[11px] text-slate-500">
-              A discount is allocated in proportion to the standalone prices, not to whichever
-              obligation the contract happens to list first. Rounding of{' '}
+              A discount is allocated in proportion to the standalone prices — not to whichever
+              obligation the contract happens to list first. The exception in IFRS 15.81–83 applies
+              only where observable evidence shows the entire discount belongs to one or more, but not
+              all, of the obligations: the entity regularly sells each item separately, regularly
+              sells a bundle of some of them at a discount, and the discount on that bundle is
+              substantially the same as the discount in this contract (IFRS 15.82). Where all three
+              hold, the discount goes entirely to those obligations, and IFRS 15.83 then requires it
+              to be allocated before the residual approach in IFRS 15.79(c) is used. Rounding of{' '}
               {exact(Math.abs(model.allocation.roundingDifference))} sits on the largest obligation so
               the allocation sums to the transaction price exactly.
             </p>

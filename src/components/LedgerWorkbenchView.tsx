@@ -19,7 +19,7 @@ export function LedgerWorkbenchView({ accounts, ledger, journals, onPostJournal,
   const [desc, setDesc] = useState('Year-end adjusting journal');
   const [lines, setLines] = useState([
     { accountCode: accounts[0]?.code || '5300', debit: '', credit: '' },
-    { accountCode: accounts[1]?.code || '2120', debit: '', credit: '' }
+    { accountCode: accounts[1]?.code || '2130', debit: '', credit: '' }
   ]);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -44,7 +44,7 @@ export function LedgerWorkbenchView({ accounts, ledger, journals, onPostJournal,
       });
       setLines([
         { accountCode: accounts[0]?.code || '5300', debit: '', credit: '' },
-        { accountCode: accounts[1]?.code || '2120', debit: '', credit: '' }
+        { accountCode: accounts[1]?.code || '2130', debit: '', credit: '' }
       ]);
       setFeedback('Journal posted to General Ledger!');
     } finally {
