@@ -28,6 +28,13 @@ Modelled on modern cloud bookkeeping workflows and the
 - **Internship missions** — each company opens with a manager's brief and six guided close steps,
   each tied to an ACCA chapter, with "back-on-track" journals that post the correct entry and
   explain the reasoning.
+- **Work inbox — work that arrives, instead of work you pick** — every other practice surface
+  starts with you choosing a topic from a menu, so the standard you need is on screen before you
+  have read a word of the question. The inbox hands over source documents instead: read what
+  happened, decide *what it is*, then post the entry. The syllabus area stays off the page until
+  you have committed — a document states facts and never names the treatment, and the wrong
+  classifications offered beside the right one are other real treatments rather than filler.
+  Nothing is marked until you press Check, and nothing reaches the ledger until the entry is right.
 - **Exam Journal Lab** — generates complex exam-style journals and period-end adjustments from a
   seeded pool, so no two questions are alike. The student works the entry against a progressive
   three-rung hint ladder, checks it for partial credit, and posts it to the live ledger — where the
@@ -75,7 +82,7 @@ Demo login: `student@fastudio.app` / `fastudio2025`.
 | Command | What it does |
 | --- | --- |
 | `npm run dev` / `build` / `start` | Next.js dev, production build, production server |
-| `npm test` | Unit tests (`node --test`) — accounting engine, period-end, IFRS/IAS, missions, controls, Journal Lab, learning loop |
+| `npm test` | Unit tests (`node --test`) — accounting engine, period-end, IFRS/IAS, missions, controls, Journal Lab, learning loop, working papers, work inbox |
 | `npm run lint` | ESLint via `next/core-web-vitals` + `next/typescript` |
 | `npm run db:push` / `db:seed` / `db:studio` | Prisma schema, seed data, database GUI |
 | `node scripts/smoke.mjs` | Live API contract test — run against a started server |
@@ -83,6 +90,7 @@ Demo login: `student@fastudio.app` / `fastudio2025`.
 | `node scripts/practice-lab-e2e.mjs` | Headless-Chrome test of the Exam Journal Lab — solves and posts every entry, then asserts the statements moved |
 | `node scripts/learning-loop-e2e.mjs` | Headless-Chrome test of the learning loop — re-test queue before the paper, by-area diagnosis after it, prescription into the Journal Lab |
 | `node scripts/working-papers-e2e.mjs` | Headless-Chrome test of the working papers — tie-outs, trial balance footing, lead schedule lines and tickmarks |
+| `node scripts/inbox-e2e.mjs` | Headless-Chrome test of the work inbox — the topic is off the page before the attempt, revealed only after it, and a wrong entry cannot be posted |
 
 ## Architecture
 
@@ -152,7 +160,7 @@ on every pull request:
 | Job | Steps |
 | --- | --- |
 | **quality** | `npm ci` → `prisma generate` → `lint` → `tsc --noEmit` → `npm test` |
-| **e2e** | `npm ci` → `prisma db push` → `next build` → start the production server → `smoke.mjs` (25 contract checks) → `reversal-test.mjs` (23 audit-trail checks) → `practice-lab-e2e.mjs` (browser test: solve, post, statements move) → `learning-loop-e2e.mjs` (browser test: queue, diagnosis, prescription) → `working-papers-e2e.mjs` (browser test: tie-outs, trial balance, lead schedule) |
+| **e2e** | `npm ci` → `prisma db push` → `next build` → start the production server → `smoke.mjs` (25 contract checks) → `reversal-test.mjs` (23 audit-trail checks) → `practice-lab-e2e.mjs` (browser test: solve, post, statements move) → `learning-loop-e2e.mjs` (browser test: queue, diagnosis, prescription) → `working-papers-e2e.mjs` (browser test: tie-outs, trial balance, lead schedule) → `inbox-e2e.mjs` (browser test: topic withheld until attempted, correct entry required to post) |
 
 The e2e job runs against a `postgres:16-alpine` service container — the same
 provider as production, so these tests exercise the real `Decimal` and

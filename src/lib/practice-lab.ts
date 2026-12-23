@@ -68,6 +68,25 @@ export interface PracticeContext {
   ledger: Record<string, ComputedAccount>;
 }
 
+/**
+ * A source document as it would land in a working queue.
+ *
+ * Deliberately *not* the same as `prompt`. The prompt is written as an
+ * instruction to a student who has already been told what topic they are
+ * practising; the document is what a bookkeeper actually receives, so it
+ * states facts and stops there.
+ */
+export interface WorkDocument {
+  /** e.g. `SER-1503`, `AR-AGE-01`, `JE-CORR-01`. */
+  ref: string;
+  /** Who it came from: a counterparty, a team, or the books themselves. */
+  from: string;
+  /** What happened, stated as fact. Never names the treatment. */
+  narrative: string;
+  /** Supporting lines, as they appear on the document. */
+  details: string[];
+}
+
 export interface PracticeEvent {
   id: string;
   title: string;
@@ -77,6 +96,21 @@ export interface PracticeEvent {
    * receivables hold right now, not against a figure frozen at generation.
    */
   prompt: (ctx: PracticeContext) => string;
+  /**
+   * The same event as it arrives in an inbox: the source document, in facts
+   * only. It must never name the treatment or the topic, because the student
+   * classifies it *before* being told what it is — that gap between seeing
+   * the document and knowing what to do is the whole point of the exercise.
+   * `prompt` may name it; `document` may not.
+   */
+  document: (ctx: PracticeContext) => WorkDocument;
+  /**
+   * The classification the student has to make, in a bookkeeper's words.
+   * The distractors offered beside it are other events' treatments, so a
+   * wrong answer is always a real alternative treatment rather than a
+   * sentence nobody would ever have written.
+   */
+  treatment: string;
   standard: string;
   marks: number;
   /**
@@ -157,7 +191,7 @@ export type HintLevel = 0 | 1 | 2 | 3;
 type Rng = () => number;
 
 /** mulberry32 — small, fast, and reproducible from a 32-bit seed. */
-function mulberry32(seed: number): Rng {
+export function mulberry32(seed: number): Rng {
   let a = seed >>> 0;
   return function () {
     a = (a + 0x6d2b79f5) >>> 0;
@@ -306,6 +340,18 @@ const accrualEvent: EventGen = (rng, ctx) => {
       `A ${expense.name.toLowerCase()} invoice for ${usd(amount)} covering work done up to ` +
       `${day} ${month} has still not been received at the year end. Nothing has been posted ` +
       `for it. Record the accrual.`,
+    treatment: 'Accrue the cost in this year',
+    document: () => ({
+      ref: `SER-${String(day).padStart(2, '0')}${String(MONTHS.indexOf(month) + 1).padStart(2, '0')}`,
+      from: expense.name,
+      narrative:
+        `Work was carried out up to ${day} ${month}. The supplier has not sent an invoice and ` +
+        `nothing has been posted for it in the books.`,
+      details: [
+        `Covering period: up to ${day} ${month}`,
+        `Amount per the supplier's timesheet: ${usd(amount)}`
+      ]
+    }),
     standard: 'IAS 1 (accrual basis)',
     marks: 2,
     expected: () =>
@@ -367,6 +413,20 @@ const prepaymentEvent: EventGen = (rng, ctx) => {
       `${expense.name.toLowerCase()} and debited the whole sum to ${prepay.name}. Exactly ` +
       `${elapsed} of those months fall in the year ended ${ctx.fiscalYearEnd}. Release the ` +
       `portion that has been used up.`,
+    treatment: 'Release the part already used',
+    document: () => ({
+      ref: `PAY-${startYear}${startMonth.split('-')[1]}`,
+      from: expense.name,
+      narrative:
+        `On 1 ${startMon} ${startYear} the business paid ${usd(total)} up front for ${months} ` +
+        `months of ${expense.name.toLowerCase()}, a period that runs past the year end. The whole ` +
+        `sum went into a single balance-sheet account when it was posted.`,
+      details: [
+        `Paid 1 ${startMon} ${startYear} for ${months} months`,
+        `${elapsed} of those months fall in the year ended ${ctx.fiscalYearEnd}`,
+        `Total paid: ${usd(total)}`
+      ]
+    }),
     standard: 'IAS 1 (accrual basis)',
     marks: 3,
     expected: () =>
@@ -448,6 +508,33 @@ const allowanceEvent: EventGen = (rng, ctx) => {
         `required figure and record the adjustment.`
       );
     },
+    treatment: 'Adjust the estimate to the required balance',
+    document: c => {
+      const balance = c.ledger[receivables.code]?.balance ?? 0;
+      const current = c.ledger[allowance.code]?.balance ?? 0;
+      return {
+        ref: useAging ? 'AR-AGE-01' : 'AR-EST-01',
+        from: 'Credit control',
+        narrative: useAging
+          ? `Trade receivables of ${usd(balance)} at the year end are analysed by age. The ` +
+            `books already carry ${usd(current)} against receivables in a contra account.`
+          : `Trade receivables of ${usd(balance)} stand at the year end. Management's estimate ` +
+            `of amounts that will not be collected is ${percent}% of the balance. The books ` +
+            `already carry ${usd(current)} against receivables in a contra account.`,
+        details: useAging
+          ? [
+              'Not yet due: 70% — no loss expected',
+              `1-30 days past due: 20% at ${midRate}%`,
+              `Over 60 days past due: the balance at ${badRate}%`,
+              `Contra balance carried: ${usd(current)}`
+            ]
+          : [
+              `Receivables balance: ${usd(balance)}`,
+              `Estimated uncollectable: ${percent}%`,
+              `Contra balance carried: ${usd(current)}`
+            ]
+      };
+    },
     standard: 'IFRS 9 (expected credit losses)',
     marks: 3,
     expected: c => {
@@ -528,6 +615,19 @@ const inventoryEvent: EventGen = (rng, ctx) => {
     id: 'nrv',
     title: 'Write inventory down to net realisable value',
     prompt: () => `At the year end the inventory held in stock is:\n\n${rows}\n\nRecord the write-down required by IAS 2.`,
+    treatment: 'Bring stock down to what it realises',
+    document: () => ({
+      ref: 'STK-COUNT-01',
+      from: 'Warehouse',
+      narrative:
+        `The year end stock count lists every line at what it cost and at what it can be sold ` +
+        `for once the cost of finishing and selling it has come off.`,
+      details: items.map(
+        i =>
+          `${i.name} (${i.code}) — cost ${usd(i.cost)}, ` +
+          `selling price less costs to sell ${usd(i.nrv)}`
+      )
+    }),
     standard: 'IAS 2.28-34',
     marks: 4,
     expected: () => draft.lines,
@@ -574,6 +674,20 @@ const provisionEvent: EventGen = (rng, ctx) => {
       `to settle in ${years} years' time. The estimated cash settlement is ` +
       `${usd(expectedOutflow)}, discounted at ${rate}% a year. Record the provision on ` +
       `initial recognition.`,
+    treatment: 'Measure the obligation at its discounted cost',
+    document: () => ({
+      ref: 'WARRANTY-01',
+      from: 'After-sales',
+      narrative:
+        `At the year end the business expects to settle warranty claims of ` +
+        `${usd(expectedOutflow)} in ${years} years' time. Company policy discounts obligations ` +
+        `settled that far out at ${rate}% a year.`,
+      details: [
+        `Estimated cash settlement: ${usd(expectedOutflow)}`,
+        `Expected to be settled in ${years} years`,
+        `Discount rate applied by policy: ${rate}% a year`
+      ]
+    }),
     standard: 'IAS 37.14 and IAS 37.45',
     marks: 4,
     expected: () => [
@@ -633,6 +747,20 @@ const disposalEvent: EventGen = (rng, ctx) => {
       `A ${assetName.toLowerCase()} with a cost of ${usd(costAmount)} and accumulated ` +
       `depreciation of ${usd(accumulated)} at the year end is sold for ${usd(proceeds)} cash. ` +
       `Record the disposal.`,
+    treatment: 'Take the asset out and balance the difference',
+    document: () => ({
+      ref: 'FA-SALE-01',
+      from: 'Asset register',
+      narrative:
+        `The ${assetName.toLowerCase()} was sold and the cash received has been banked. The ` +
+        `register still carries it at cost, with the write-offs taken against it so far still ` +
+        `standing alongside.`,
+      details: [
+        `Cost: ${usd(costAmount)}`,
+        `Write-offs brought forward: ${usd(accumulated)}`,
+        `Cash received: ${usd(proceeds)}`
+      ]
+    }),
     standard: 'IAS 16.68',
     marks: 5,
     expected: () => result.lines,
@@ -684,6 +812,21 @@ const depreciationEvent: EventGen = (rng, ctx) => {
         `The ${assetName.toLowerCase()} has a cost of ${usd(costAmount)} and brought forward ` +
         `accumulated depreciation of ${usd(openingAccum)}. The business depreciates it at ` +
         `${rate}% a year on the reducing-balance basis. Charge depreciation for the year.`,
+      treatment: 'Apply the rate to the amount still to be written off',
+      document: () => ({
+        ref: 'FA-DEP-01',
+        from: 'Asset register',
+        narrative:
+          `The ${assetName.toLowerCase()} is carried at a cost of ${usd(costAmount)} with ` +
+          `${usd(openingAccum)} already written off in earlier years. Policy applies ` +
+          `${rate}% a year to whatever is still to be written off. Nothing has been charged ` +
+          `for this year yet.`,
+        details: [
+          `Cost: ${usd(costAmount)}`,
+          `Written off in earlier years: ${usd(openingAccum)}`,
+          `Policy rate: ${rate}% a year on the balance still to be written off`
+        ]
+      }),
       standard: 'IAS 16.19(b)',
       marks: 4,
       expected: () => [
@@ -731,6 +874,22 @@ const depreciationEvent: EventGen = (rng, ctx) => {
       `1 ${acquiredMon} ${acquiredYear}. Its residual value is ${usd(residual)} and its useful ` +
       `life is ${life} years. Charge straight-line depreciation for the year ended ` +
       `${ctx.fiscalYearEnd}.`,
+    treatment: 'Spread cost over the life, part year included',
+    document: () => ({
+      ref: 'FA-DEP-02',
+      from: 'Asset register',
+      narrative:
+        `The ${assetName.toLowerCase()} was bought new on 1 ${acquiredMon} ${acquiredYear} at a ` +
+        `cost of ${usd(costAmount)}. Policy spreads cost less a residual value of ` +
+        `${usd(residual)} over a useful life of ${life} years. Nothing has been charged for ` +
+        `this year yet.`,
+      details: [
+        `Bought: 1 ${acquiredMon} ${acquiredYear}`,
+        `Cost: ${usd(costAmount)}`,
+        `Residual value: ${usd(residual)}`,
+        `Useful life: ${life} years`
+      ]
+    }),
     standard: 'IAS 16.19(a)',
     marks: 4,
     expected: () => [
@@ -778,6 +937,20 @@ const revenueEvent: EventGen = (rng, ctx) => {
       `A customer paid ${usd(total)} in advance for ${monthsTotal} months of service, and the ` +
       `full amount was credited to ${deferred.name}. At the year end ${monthsEarned} of those ` +
       `months have been provided. Recognise the revenue earned.`,
+    treatment: 'Take up what has been delivered',
+    document: () => ({
+      ref: 'SUB-ADV-01',
+      from: 'Subscriptions',
+      narrative:
+        `A customer paid ${usd(total)} in advance for ${monthsTotal} months of service and the ` +
+        `full sum was credited to the subscription liability on the balance sheet. At the year ` +
+        `end ${monthsEarned} of those months have been provided.`,
+      details: [
+        `Received in advance: ${usd(total)}`,
+        `Contract term: ${monthsTotal} months`,
+        `Months delivered by the year end: ${monthsEarned} of ${monthsTotal}`
+      ]
+    }),
     standard: 'IFRS 15 (performance obligations satisfied)',
     marks: 3,
     expected: () => [
@@ -818,6 +991,21 @@ const suspenseEvent: EventGen = (rng, ctx) => {
       `An ${item} for ${usd(amount)} was debited to the ${suspense.name} (${suspense.code}) ` +
       `instead of being debited to its proper account. The credit side of the original posting ` +
       `was correct, and the suspense account holds nothing else. Correct the error.`,
+    treatment: 'Move the debit across to the right account',
+    document: () => ({
+      ref: 'JE-CORR-01',
+      from: 'Journal vouchers',
+      narrative:
+        `A ${item} for ${usd(amount)} appears in the books with its debit side posted to ` +
+        `account ${suspense.code}. The credit side of that posting was correct, and account ` +
+        `${suspense.code} holds nothing else.`,
+      details: [
+        `Item: ${item} — ${usd(amount)}`,
+        `Debit side posted to account ${suspense.code}`,
+        `Credit side of the original posting: correct`,
+        `Balance on account ${suspense.code}: ${usd(amount)}`
+      ]
+    }),
     standard: 'Ch.14 trial balance and errors',
     marks: 3,
     expected: () => [

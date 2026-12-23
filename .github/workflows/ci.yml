@@ -126,6 +126,11 @@ jobs:
       - name: Working papers browser test (working-papers-e2e.mjs)
         run: node scripts/working-papers-e2e.mjs
 
+      # Work inbox: the syllabus area must be off the page until the student
+      # has classified the document, and a wrong entry must not be postable.
+      - name: Work inbox browser test (inbox-e2e.mjs)
+        run: node scripts/inbox-e2e.mjs
+
       - name: Server log on failure
         if: failure()
         run: cat server.log || true

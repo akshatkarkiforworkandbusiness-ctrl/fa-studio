@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   LayoutDashboard, Briefcase, Landmark, FileText, HardDrive, BookOpen, BarChart3,
   GraduationCap, ClipboardCheck, LogIn, LogOut, Building2, Menu, CalendarClock,
-  Receipt, Lightbulb, Link2, NotebookPen, FileCheck2
+  Receipt, Lightbulb, Link2, NotebookPen, FileCheck2, Inbox
 } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
 import { AuthModal, type AuthUser } from './AuthModal';
@@ -22,6 +22,7 @@ import { IntangibleAssetsView } from './IntangibleAssetsView';
 import { ControlsView } from './ControlsView';
 import { StudyExamView } from './StudyExamView';
 import { PracticeLabView } from './PracticeLabView';
+import { InboxView } from './InboxView';
 // Type-only: erased at compile time, so only the label reaches the bundle.
 import type { PracticeTopic } from '@/lib/practice-lab';
 import {
@@ -650,6 +651,7 @@ export function AppShell() {
   const navItems = [
     { id: 'internship', label: 'Internship & Close', icon: Briefcase, badge: `${completedCloseSteps}/${totalMissionSteps}` },
     { id: 'dashboard', label: 'Command Dashboard', icon: LayoutDashboard },
+    { id: 'inbox', label: 'Work Inbox', icon: Inbox },
     { id: 'bank-feed', label: 'Bank Feed Match', icon: Landmark },
     { id: 'invoices', label: 'Invoices & Bills', icon: FileText },
     { id: 'assets', label: 'Fixed Assets (IAS 16)', icon: HardDrive },
@@ -797,6 +799,15 @@ export function AppShell() {
               unmatchedBankCount={activeCompany.bankTransactions.filter(t => t.status === 'UNMATCHED').length}
               openInvoicesCount={activeCompany.invoices.filter(i => i.status === 'OPEN').length}
               onNavigate={navigateTab}
+            />
+          )}
+          {activeTab === 'inbox' && (
+            <InboxView
+              accounts={activeCompany.accounts}
+              ledger={ledger}
+              fiscalYearEnd={activeCompany.fiscalYearEnd}
+              companyName={activeCompany.name}
+              onPostJournal={handlePostJournal}
             />
           )}
           {activeTab === 'bank-feed' && (
