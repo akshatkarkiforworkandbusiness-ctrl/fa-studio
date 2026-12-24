@@ -4,14 +4,22 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   LayoutDashboard, Briefcase, Landmark, FileText, HardDrive, BookOpen, BarChart3,
   GraduationCap, ClipboardCheck, LogIn, LogOut, Building2, Menu, CalendarClock,
-  Receipt, Lightbulb, Link2, NotebookPen, FileCheck2, Inbox
+  Receipt, Lightbulb, Link2, NotebookPen, FileCheck2, Inbox, Truck
 } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
 import { AuthModal, type AuthUser } from './AuthModal';
 import { DashboardView } from './DashboardView';
 import { InternshipMissionView } from './InternshipMissionView';
 import { BankFeedView } from './BankFeedView';
-import { InvoicesBillsView, type InvoiceRecord } from './InvoicesBillsView';
+import { InvoicesBillsView, type CreateDocPayload, type InvoiceRecord } from './InvoicesBillsView';
+import { PurchaseCycleView } from './PurchaseCycleView';
+import {
+  buildThreeWayMatch,
+  createPurchaseOrder,
+  recordReceipt,
+  type BilledLine,
+  type PurchaseOrder
+} from '@/lib/purchase-cycle';
 import { FixedAssetsView, type FixedAssetRecord } from './FixedAssetsView';
 import { LedgerWorkbenchView } from './LedgerWorkbenchView';
 import { FinancialStatementsView } from './FinancialStatementsView';
@@ -39,6 +47,7 @@ import {
 } from '@/lib/period-end';
 import { MULTI_COMPANY_SCENARIOS } from '@/lib/scenarios';
 import { ACCT } from '@/lib/account-codes';
+import { buildDocumentJournal, documentAmounts, documentLabel } from '@/lib/source-documents';
 import {
   INTERNSHIP_MISSIONS,
   evaluateMissionSteps,
@@ -59,6 +68,7 @@ interface CompanyWorkspace {
   invoices: InvoiceRecord[];
   bankTransactions: BankFeedItem[];
   fixedAssets: FixedAssetRecord[];
+  purchaseOrders: PurchaseOrder[];
   fiscalYearEnd: string;
 }
 
@@ -74,8 +84,27 @@ function buildGuestWorkspaces(): CompanyWorkspace[] {
     invoices: s.invoices.map((inv, i) => ({ ...inv, id: `inv-${idx}-${i}` })),
     bankTransactions: s.bankTransactions.map((tx, i) => ({ ...tx, id: `btx-${idx}-${i}` })),
     fixedAssets: s.fixedAssets.map((fa, i) => ({ ...fa, id: `fa-${idx}-${i}`, lastDepYear: null })),
+    // No scenario seeds an order. Purchasing is something the user does,
+    // not something a company is shown already having done — and starting
+    // empty means the first order they raise is theirs to follow through.
+    purchaseOrders: [],
     fiscalYearEnd: s.fiscalYearEnd
   }));
+}
+
+/**
+ * Bank reconciliation settles invoices and bills against a bank line.
+ *
+ * A credit note is never settled by a bank line — it is applied against the
+ * document it reverses — so it must not reach the matcher, which would
+ * otherwise offer to "receive" a receipt for a note nobody ever owed.
+ */
+type SettleableDoc = InvoiceRecord & { type: 'INVOICE' | 'BILL' };
+
+function settleable(docs: InvoiceRecord[]): SettleableDoc[] {
+  return docs.filter(
+    (d): d is SettleableDoc => d.type === 'INVOICE' || d.type === 'BILL'
+  );
 }
 
 export function AppShell() {
@@ -239,7 +268,7 @@ export function AppShell() {
     notify('Bank feed line reconciled & posted to General Ledger.');
   }
 
-  async function handleCreateDoc(payload: { type: 'INVOICE' | 'BILL'; number: string; counterparty: string; issueDate: string; dueDate: string; netAmount: number; taxRate: number; accountCode: string }) {
+  async function handleCreateDoc(payload: CreateDocPayload) {
     if (user) {
       const res = await fetch(`/api/companies/${activeCompany.id}/invoices`, {
         method: 'POST',
@@ -248,7 +277,7 @@ export function AppShell() {
       });
       if (res.ok) {
         await syncFromServer();
-        notify(`${payload.type} ${payload.number} created & posted to GL.`);
+        notify(`${documentLabel(payload.type)} ${payload.number} posted to the GL.`);
         return;
       }
       const data = await res.json().catch(() => null);
@@ -257,26 +286,160 @@ export function AppShell() {
       throw new Error(message);
     }
     if (closed) throw new Error(closedError);
-    const taxAmount = Math.round(payload.netAmount * (payload.taxRate / 100) * 100) / 100;
-    const totalAmount = payload.netAmount + taxAmount;
-    const newDoc: InvoiceRecord = { ...payload, id: `doc-${Date.now()}`, taxAmount, totalAmount, status: 'OPEN' };
-    const lines = payload.type === 'INVOICE'
-      ? [{ accountCode: '1210', debit: totalAmount, credit: 0 }, { accountCode: payload.accountCode, debit: 0, credit: payload.netAmount }, ...(taxAmount > 0 ? [{ accountCode: '2110', debit: 0, credit: taxAmount }] : [])]
-      // Input tax on a supplier bill is not recoverable under US sales tax,
-      // unlike VAT, so it is capitalised into the expense. Debiting 2110 here
-      // — as this guest path used to — claims a credit the USD ledger never
-      // earns, and put the two paths of the same button out by the tax amount.
-      : [{ accountCode: payload.accountCode, debit: totalAmount, credit: 0 }, { accountCode: '2100', debit: 0, credit: totalAmount }];
+
+    // One builder for both paths. The guest sandbox used to rebuild these
+    // lines from hard-coded account codes while the API route computed its
+    // own — they agreed by coincidence, and a credit note would have been a
+    // third copy of the same entry.
+    const amounts = documentAmounts(payload.netAmount, payload.taxRate);
+    const newDoc: InvoiceRecord = {
+      ...payload,
+      id: `doc-${Date.now()}`,
+      netAmount: amounts.netAmount,
+      taxAmount: amounts.taxAmount,
+      totalAmount: amounts.totalAmount,
+      status: 'OPEN'
+    };
+    // Input tax on a supplier bill is not recoverable under US sales tax,
+    // unlike VAT, so it is capitalised into the expense rather than debited
+    // back to the payable. A credit note runs the sales entry backwards and
+    // a debit note the purchase entry, which is what makes an invoice and
+    // its note cancel to nil on the ledger.
+    const lines = buildDocumentJournal(payload.type, amounts, payload.accountCode);
     const newJournal: JournalEntryRecord = {
       id: `jrn-${Date.now()}`,
       reference: payload.number,
       date: payload.issueDate,
-      description: `${payload.type} — ${payload.counterparty}`,
+      description:
+        `${documentLabel(payload.type)} — ${payload.counterparty}` +
+        (payload.againstNumber ? ` (against ${payload.againstNumber})` : ''),
       sourceType: payload.type,
       lines
     };
     setCompanies(prev => prev.map(c => c.id === activeCompany.id ? { ...c, invoices: [newDoc, ...c.invoices], journals: [newJournal, ...c.journals] } : c));
-    notify(`${payload.type} ${payload.number} created & posted to GL.`);
+    notify(`${documentLabel(payload.type)} ${payload.number} posted to the GL.`);
+  }
+
+  /** Shared transport for the three purchase-cycle steps. */
+  async function callPurchaseApi(payload: Record<string, unknown>) {
+    const res = await fetch(`/api/companies/${activeCompany.id}/purchase-orders`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (res.ok) {
+      await syncFromServer();
+      return;
+    }
+    const data = await res.json().catch(() => null);
+    const message = data?.error || 'That step could not be saved.';
+    notify(message);
+    throw new Error(message);
+  }
+
+  async function handleCreateOrder(input: {
+    number: string;
+    supplier: string;
+    issueDate: string;
+    lines: Array<{ description: string; quantity: number; unitPrice: number }>;
+  }) {
+    if (user) {
+      await callPurchaseApi({ action: 'create', ...input });
+      notify(`Purchase order ${input.number} raised — nothing posted to the GL yet.`);
+      return;
+    }
+    if (closed) throw new Error(closedError);
+    // An order posts nothing. Nothing has been bought, received or
+    // invoiced, so there is no liability to record — the journal arrives
+    // with the bill, after the three-way match has passed.
+    const order = createPurchaseOrder({ id: `po-${Date.now()}`, ...input });
+    setCompanies(prev => prev.map(c => c.id === activeCompany.id
+      ? { ...c, purchaseOrders: [order, ...c.purchaseOrders] }
+      : c));
+    notify(`Purchase order ${input.number} raised — nothing posted to the GL yet.`);
+  }
+
+  async function handleReceiveGoods(orderId: string, input: {
+    grnNumber: string;
+    grnDate: string;
+    quantities: number[];
+  }) {
+    if (user) {
+      await callPurchaseApi({ action: 'receive', orderId, ...input });
+      notify(`Goods received note ${input.grnNumber} recorded against the order.`);
+      return;
+    }
+    if (closed) throw new Error(closedError);
+    setCompanies(prev => prev.map(c => c.id === activeCompany.id
+      ? {
+          ...c,
+          purchaseOrders: c.purchaseOrders.map(o =>
+            o.id === orderId
+              ? recordReceipt(o, input.quantities, { grnNumber: input.grnNumber, grnDate: input.grnDate })
+              : o
+          )
+        }
+      : c));
+    notify(`Goods received note ${input.grnNumber} recorded against the order.`);
+  }
+
+  async function handlePostBill(orderId: string, input: {
+    invoiceNumber: string;
+    issueDate: string;
+    dueDate: string;
+    billed: BilledLine[];
+    taxRate: number;
+    accountCode: string;
+  }) {
+    if (user) {
+      await callPurchaseApi({ action: 'post', orderId, ...input });
+      notify(`Three-way match passed — bill ${input.invoiceNumber} posted to the GL.`);
+      return;
+    }
+    if (closed) throw new Error(closedError);
+
+    const order = activeCompany.purchaseOrders.find(o => o.id === orderId);
+    if (!order) throw new Error('Purchase order not found.');
+    // The guest path runs the same match the API enforces, so a sandbox
+    // user cannot post the bill the server would have refused.
+    const match = buildThreeWayMatch(order, input.billed);
+    if (!match.postable) throw new Error(match.findings.join(' '));
+
+    const amounts = documentAmounts(match.billedTotal, input.taxRate);
+    const newDoc: InvoiceRecord = {
+      id: `doc-${Date.now()}`,
+      type: 'BILL',
+      number: input.invoiceNumber,
+      counterparty: order.supplier,
+      issueDate: input.issueDate,
+      dueDate: input.dueDate,
+      netAmount: amounts.netAmount,
+      taxRate: input.taxRate,
+      taxAmount: amounts.taxAmount,
+      totalAmount: amounts.totalAmount,
+      accountCode: input.accountCode,
+      status: 'OPEN'
+    };
+    const lines = buildDocumentJournal('BILL', amounts, input.accountCode);
+    const newJournal: JournalEntryRecord = {
+      id: `jrn-${Date.now()}`,
+      reference: input.invoiceNumber,
+      date: input.issueDate,
+      description: `${documentLabel('BILL')} — ${order.supplier} (against ${order.number})`,
+      sourceType: 'BILL',
+      lines
+    };
+    setCompanies(prev => prev.map(c => c.id === activeCompany.id
+      ? {
+          ...c,
+          invoices: [newDoc, ...c.invoices],
+          journals: [newJournal, ...c.journals],
+          purchaseOrders: c.purchaseOrders.map(o =>
+            o.id === orderId ? { ...o, status: 'POSTED' as const, invoiceNumber: input.invoiceNumber } : o
+          )
+        }
+      : c));
+    notify(`Three-way match passed — bill ${input.invoiceNumber} posted to the GL.`);
   }
 
   async function handleRunDepreciation(assetId: string) {
@@ -654,6 +817,7 @@ export function AppShell() {
     { id: 'inbox', label: 'Work Inbox', icon: Inbox },
     { id: 'bank-feed', label: 'Bank Feed Match', icon: Landmark },
     { id: 'invoices', label: 'Invoices & Bills', icon: FileText },
+    { id: 'purchasing', label: 'Purchase Cycle', icon: Truck },
     { id: 'assets', label: 'Fixed Assets (IAS 16)', icon: HardDrive },
     { id: 'period-end', label: 'Period-End Close', icon: CalendarClock },
     { id: 'revenue', label: 'IFRS 15 Revenue', icon: Receipt },
@@ -813,7 +977,7 @@ export function AppShell() {
           {activeTab === 'bank-feed' && (
             <BankFeedView
               bankTransactions={activeCompany.bankTransactions}
-              invoices={activeCompany.invoices}
+              invoices={settleable(activeCompany.invoices)}
               accounts={activeCompany.accounts}
               onReconcile={handleReconcileBank}
             />
@@ -823,6 +987,15 @@ export function AppShell() {
               invoices={activeCompany.invoices}
               accounts={activeCompany.accounts}
               onCreateDoc={handleCreateDoc}
+            />
+          )}
+          {activeTab === 'purchasing' && (
+            <PurchaseCycleView
+              purchaseOrders={activeCompany.purchaseOrders}
+              accounts={activeCompany.accounts}
+              onCreateOrder={handleCreateOrder}
+              onRecordReceipt={handleReceiveGoods}
+              onPostBill={handlePostBill}
             />
           )}
           {activeTab === 'assets' && (

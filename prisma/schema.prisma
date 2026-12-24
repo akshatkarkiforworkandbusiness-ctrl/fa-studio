@@ -47,6 +47,7 @@ model CompanyScenario {
   invoices         InvoiceOrBill[]
   bankTransactions BankTransaction[]
   fixedAssets      FixedAsset[]
+  purchaseOrders   PurchaseOrder[]
 
   @@unique([userId, slug])
 }
@@ -100,8 +101,14 @@ model InvoiceOrBill {
   id            String          @id @default(cuid())
   companyId     String
   company       CompanyScenario @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  type          String          // "INVOICE" (AR) | "BILL" (AP)
+  type          String          // "INVOICE" (AR) | "BILL" (AP) | "CREDIT_NOTE" (AR return) | "DEBIT_NOTE" (AP return)
   number        String
+  // The document this one reverses — a credit note against an invoice, a
+  // debit note against a bill. Null on an original document. Kept as a
+  // reference rather than a relation because a note reverses a *figure*,
+  // not an entity: the invoice it credits stays on the ledger exactly as
+  // posted, and the two are read back as a pair.
+  againstNumber String?
   counterparty  String
   issueDate     String
   dueDate       String
@@ -112,6 +119,51 @@ model InvoiceOrBill {
   accountCode   String          // Revenue or Expense/Inventory account code
   status        String          @default("OPEN") // OPEN | PAID
   createdAt     DateTime        @default(now())
+}
+
+// The purchasing side of the document cycle: raise the order, record what
+// arrived, then decide whether the supplier's invoice may be paid.
+//
+// The three-way match this supports is the control that stops a business
+// paying for something it never received, so the order and the receipt are
+// modelled as separate facts. A receipt is an independent observation of
+// what turned up, not a restatement of what was ordered — forcing the two
+// to agree at the point of entry would delete the very difference the
+// control exists to find.
+model PurchaseOrder {
+  id            String            @id @default(cuid())
+  companyId     String
+  company       CompanyScenario   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  number        String
+  supplier      String
+  issueDate     String
+  // The goods received note raised against this order, once goods arrive.
+  grnNumber     String?
+  grnDate       String?
+  // The supplier invoice posted against this order. Set only once the
+  // three-way match passed and the bill reached the ledger, so the pair
+  // reads back correctly after a reload.
+  invoiceNumber String?
+  status        String            @default("ORDERED") // ORDERED | RECEIVED | POSTED
+  lines         PurchaseOrderLine[]
+  createdAt     DateTime          @default(now())
+}
+
+model PurchaseOrderLine {
+  id               String        @id @default(cuid())
+  purchaseOrderId  String
+  purchaseOrder    PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  // Ordering within the document, so a reload presents the lines in the
+  // sequence they were keyed rather than by primary key.
+  position         Int
+  description      String
+  // Decimal rather than Float: these quantities and prices are multiplied
+  // into the values the three-way match compares, and a binary float total
+  // that disagrees with the invoice by a fraction of a cent would report a
+  // variance that does not exist.
+  quantity         Decimal       @default(0)
+  unitPrice        Decimal       @default(0)
+  quantityReceived Decimal       @default(0)
 }
 
 model BankTransaction {

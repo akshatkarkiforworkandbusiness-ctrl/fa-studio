@@ -84,7 +84,102 @@ async function main() {
     check('exact bank/doc pair present', false, true);
   }
 
-  // 5. Exam answers must never reach the browser.
+  // 5. Purchase cycle. An order posts nothing, a short delivery is receivable,
+  //    an over-billed invoice is refused, and the posted bill is struck from
+  //    what ARRIVED rather than what was ordered.
+  const billAccount =
+    c.accounts.find(a => a.code === '1220') ?? c.accounts.find(a => a.category === 'Expense');
+  check('bill account present', !!billAccount, 'true');
+
+  const journalsBefore = c.journals.length;
+  const ordered = [
+    { description: 'Steel casing', quantity: 10, unitPrice: 50 },
+    { description: 'Copper wire', quantity: 20, unitPrice: 12.5 }
+  ];
+
+  const po = await post('/purchase-orders', {
+    action: 'create',
+    number: `PO-${Date.now().toString().slice(-6)}`,
+    supplier: 'Northgate Metals',
+    issueDate: '2025-12-01',
+    lines: ordered
+  });
+  check('order raised', po.status, 201);
+  check('order starts ORDERED', po.body?.status, 'ORDERED');
+
+  // A purchase order is a commitment, not a transaction: nothing has been
+  // bought, received or invoiced yet, so the ledger must not have moved.
+  const afterOrder = await (await fetch(`${BASE}/api/companies/${cid}`, { headers: H })).json();
+  check('order posts no journal', afterOrder.journals.length, journalsBefore);
+
+  // Nothing has arrived, so there is nothing to bill against.
+  const tooEarly = await post('/purchase-orders', {
+    action: 'post', orderId: po.body.id, invoiceNumber: 'BILL-EARLY',
+    issueDate: '2025-12-08', dueDate: '2026-01-07', billed: ordered,
+    taxRate: 0, accountCode: billAccount.code
+  });
+  check('billing before receipt refused', tooEarly.status, 409);
+  check('refusal says nothing arrived',
+    String(tooEarly.body?.error ?? '').includes('received against this order'), 'true');
+
+  // 6 of 10 Steel casing arrive; Copper wire is complete.
+  const rcv = await post('/purchase-orders', {
+    action: 'receive', orderId: po.body.id, grnNumber: 'GRN-4401', grnDate: '2025-12-08',
+    quantities: [6, 20]
+  });
+  check('receipt recorded', rcv.status, 201);
+  check('receipt sets status', rcv.body?.status, 'RECEIVED');
+  check('receipt holds a GRN', !!rcv.body?.grnNumber, 'true');
+
+  // The supplier bills for everything ordered. The match is re-run here, so
+  // a script that skips the browser still cannot get it past the control.
+  const over = await post('/purchase-orders', {
+    action: 'post', orderId: po.body.id, invoiceNumber: 'BILL-OVER',
+    issueDate: '2025-12-08', dueDate: '2026-01-07', billed: ordered,
+    taxRate: 0, accountCode: billAccount.code
+  });
+  check('over-billed invoice refused', over.status, 409);
+  check('refusal names the line', String(over.body?.error ?? '').includes('Steel casing'), 'true');
+
+  // Bill for what arrived: 6x50 + 20x12.50 = 550, against the ordered 750.
+  const okBill = await post('/purchase-orders', {
+    action: 'post', orderId: po.body.id, invoiceNumber: 'BILL-PO-OK',
+    issueDate: '2025-12-08', dueDate: '2026-01-07',
+    billed: [
+      { description: 'Steel casing', quantity: 6, unitPrice: 50 },
+      { description: 'Copper wire', quantity: 20, unitPrice: 12.5 }
+    ],
+    taxRate: 0, accountCode: billAccount.code
+  });
+  check('matching bill posts', okBill.status, 201);
+
+  const afterPost = await (await fetch(`${BASE}/api/companies/${cid}`, { headers: H })).json();
+  const posted = afterPost.purchaseOrders.find(o => o.id === po.body.id);
+  check('order marked POSTED', posted?.status, 'POSTED');
+  const bill = afterPost.invoices.find(d => d.number === 'BILL-PO-OK');
+  check('bill struck at received value', bill?.netAmount, 550);
+
+  // 6. A credit note must carry the number of the invoice it reverses, both
+  //    on the document and in the journal narrative, or it cannot be traced
+  //    back to the sale it is undoing.
+  const sale = c.invoices.find(d => d.type === 'INVOICE');
+  const noteNumber = `CN-${Date.now().toString().slice(-6)}`;
+  const note = await post('/invoices', {
+    type: 'CREDIT_NOTE', number: noteNumber, counterparty: sale.counterparty,
+    issueDate: '2025-12-20', dueDate: '2025-12-20',
+    netAmount: 1000, taxRate: 0, accountCode: '4000', againstNumber: sale.number
+  });
+  check('credit note posts', note.status, 201);
+  check('credit note stores the link', note.body?.invoice?.againstNumber, sale.number);
+
+  const afterNote = await (await fetch(`${BASE}/api/companies/${cid}`, { headers: H })).json();
+  const stored = afterNote.invoices.find(d => d.number === noteNumber);
+  check('link survives a round trip', stored?.againstNumber, sale.number);
+  const noteJournal = afterNote.journals.find(j => j.reference === noteNumber);
+  check('journal narrative names the invoice',
+    String(noteJournal?.description ?? '').includes(`(against ${sale.number})`), 'true');
+
+  // 7. Exam answers must never reach the browser.
   const pq = await (await fetch(`${BASE}/api/exam/questions`)).json();
   const leaks = ['answer', 'expected', 'explanation', 'working'].filter(k => JSON.stringify(pq).includes(`"${k}"`));
   check('exam leak check', leaks.length ? `LEAK ${leaks}` : 'clean', 'clean');
@@ -115,7 +210,7 @@ async function main() {
   check('review queue saw the attempt', rq.queue?.attemptsConsidered, 1);
   check('review queue partitions what was answered', (rq.queue?.total ?? 0) + (rq.queue?.mastered ?? 0), 1);
 
-  // 6. Logging out invalidates the session cookie.
+  // 8. Logging out invalidates the session cookie.
   await fetch(`${BASE}/api/auth/logout`, { method: 'POST', headers: H });
   const after = await fetch(`${BASE}/api/companies`, { headers: H });
   check('after logout', after.status, 401);

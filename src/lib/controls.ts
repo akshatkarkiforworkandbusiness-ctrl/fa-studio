@@ -15,6 +15,8 @@
 import type { AccountDef, JournalEntryRecord } from './accounting-engine';
 import { computeGeneralLedger } from './accounting-engine';
 import { r2 } from './period-end';
+import { DOCUMENT_TYPES } from './source-documents';
+import type { DocumentType } from './source-documents';
 
 // ---------------------------------------------------------------------------
 // 1. Subsidiary ledger to control account
@@ -78,23 +80,37 @@ export function computeControlAccountTieOut(input: {
 
 /**
  * Aggregate open documents of one type into the named balances a subsidiary
- * ledger shows. Paid documents drop out — the control account was credited
- * for them when they were settled, so keeping them in the listing would
- * create a difference that does not exist.
+ * ledger shows.
+ *
+ * Paid documents drop out — the control account was credited for them when
+ * they were settled, so keeping them in the listing would create a
+ * difference that does not exist.
+ *
+ * A credit or debit note is the opposite: it *reduces* the balance, and it
+ * has to, because the journal it posted already moved the control account.
+ * Leaving notes out of the listing while the control account includes them
+ * is the one way this check can pass for the wrong reason — the two sides
+ * would disagree by exactly the value handed back.
  */
 export function documentSubLedger(
   documents: Array<{
-    type: 'INVOICE' | 'BILL';
+    type: DocumentType;
     counterparty: string;
     totalAmount: number;
     status: string;
   }>,
   wanted: 'INVOICE' | 'BILL'
 ): SubLedgerItem[] {
+  const reverses: DocumentType = wanted === 'INVOICE' ? 'CREDIT_NOTE' : 'DEBIT_NOTE';
   const totals = new Map<string, number>();
   for (const doc of documents) {
-    if (doc.type !== wanted || doc.status !== 'OPEN') continue;
-    totals.set(doc.counterparty, r2((totals.get(doc.counterparty) ?? 0) + doc.totalAmount));
+    const sign = doc.type === wanted ? 1 : doc.type === reverses ? -1 : 0;
+    if (sign === 0) continue;
+    // Only originals are settled by cash. A note is never "paid" — it is
+    // applied — so it always counts, even against a document that has
+    // already been settled, where the remainder is a refund due back.
+    if (sign === 1 && doc.status !== 'OPEN') continue;
+    totals.set(doc.counterparty, r2((totals.get(doc.counterparty) ?? 0) + sign * doc.totalAmount));
   }
   return [...totals.entries()]
     .map(([label, balance]) => ({ label, balance }))
@@ -268,28 +284,39 @@ const SALES_TAX_BASIS =
  * and naming the document explains the difference better than the number on
  * its own.
  */
-export function unpostedDocuments<T extends { type: 'INVOICE' | 'BILL'; number: string }>(
+export function unpostedDocuments<T extends { type: DocumentType; number: string }>(
   documents: T[],
   journals: JournalEntryRecord[]
 ): T[] {
+  const kinds = new Set<string>(DOCUMENT_TYPES);
   const posted = new Set(
-    journals
-      .filter(j => j.sourceType === 'INVOICE' || j.sourceType === 'BILL')
-      .map(j => `${j.sourceType}|${j.reference}`)
+    journals.filter(j => kinds.has(j.sourceType)).map(j => `${j.sourceType}|${j.reference}`)
   );
   return documents.filter(d => !posted.has(`${d.type}|${d.number}`));
 }
 
-/** Split a document list into output tax on sales and capitalised tax on purchases. */
+/**
+ * Split a document list into output tax on sales and capitalised tax on
+ * purchases.
+ *
+ * A sales return hands the output tax back, because the tax was computed on
+ * a sale that no longer stands — and a purchase return takes the
+ * capitalised input tax back out of the expense for the same reason. Netting
+ * them off here is what makes the return agree with the control account
+ * once returns exist; ignoring a credit note would leave the return
+ * overstating what is owed and nobody able to say why.
+ */
 export function outputTaxFromDocuments(
-  documents: Array<{ type: 'INVOICE' | 'BILL'; taxAmount: number }>
+  documents: Array<{ type: DocumentType; taxAmount: number }>
 ): { outputTax: number; inputTaxCapitalised: number } {
   let outputTax = 0;
   let inputTaxCapitalised = 0;
   for (const doc of documents) {
     const tax = r2(doc.taxAmount || 0);
     if (doc.type === 'INVOICE') outputTax = r2(outputTax + tax);
-    else inputTaxCapitalised = r2(inputTaxCapitalised + tax);
+    else if (doc.type === 'CREDIT_NOTE') outputTax = r2(outputTax - tax);
+    else if (doc.type === 'BILL') inputTaxCapitalised = r2(inputTaxCapitalised + tax);
+    else inputTaxCapitalised = r2(inputTaxCapitalised - tax);
   }
   return { outputTax, inputTaxCapitalised };
 }

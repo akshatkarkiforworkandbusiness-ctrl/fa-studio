@@ -95,6 +95,35 @@ test('the listing only counts open documents of the right type', () => {
   assert.deepEqual(payables, [{ label: 'Summit', balance: 700 }]);
 });
 
+test('a credit or debit note reduces the balance the listing reports', () => {
+  // The control account has already moved — the journal the note posted
+  // credited receivables — so a listing that ignored the note would
+  // disagree with it by exactly the value handed back. The difference would
+  // exist only because the listing is wrong, which is the worst kind of
+  // control failure: a check that invents a discrepancy.
+  const documents = [
+    { type: 'INVOICE' as const, counterparty: 'Horizon', totalAmount: 5000, status: 'OPEN' },
+    { type: 'CREDIT_NOTE' as const, counterparty: 'Horizon', totalAmount: 2000, status: 'OPEN' },
+    { type: 'BILL' as const, counterparty: 'Summit', totalAmount: 700, status: 'OPEN' },
+    { type: 'DEBIT_NOTE' as const, counterparty: 'Summit', totalAmount: 150, status: 'OPEN' }
+  ];
+
+  assert.deepEqual(documentSubLedger(documents, 'INVOICE'), [{ label: 'Horizon', balance: 3000 }]);
+  assert.deepEqual(documentSubLedger(documents, 'BILL'), [{ label: 'Summit', balance: 550 }]);
+});
+
+test('a note is never dropped as settled, even against a paid document', () => {
+  // An invoice marked PAID has been settled in cash, so it drops out of
+  // the listing — but the note against it still stands. What remains is a
+  // refund due back to the customer, and reporting nil would hide it.
+  const documents = [
+    { type: 'INVOICE' as const, counterparty: 'Horizon', totalAmount: 5000, status: 'PAID' },
+    { type: 'CREDIT_NOTE' as const, counterparty: 'Horizon', totalAmount: 2000, status: 'OPEN' }
+  ];
+
+  assert.deepEqual(documentSubLedger(documents, 'INVOICE'), [{ label: 'Horizon', balance: -2000 }]);
+});
+
 // ---------------------------------------------------------------------------
 // Bank reconciliation
 // ---------------------------------------------------------------------------
@@ -167,6 +196,21 @@ test('output tax comes from sales invoices and bill tax is capitalised', () => {
 
   assert.equal(split.outputTax, 1250);
   assert.equal(split.inputTaxCapitalised, 400);
+});
+
+test('a credit note hands the output tax back rather than leaving it owed', () => {
+  // The return is computed from what was sold, so a sale that was reversed
+  // must not still be taxed — and a purchase return unwinds the tax that
+  // was capitalised into the expense alongside it.
+  const split = outputTaxFromDocuments([
+    { type: 'INVOICE', taxAmount: 1000 },
+    { type: 'CREDIT_NOTE', taxAmount: 250 },
+    { type: 'BILL', taxAmount: 400 },
+    { type: 'DEBIT_NOTE', taxAmount: 100 }
+  ]);
+
+  assert.equal(split.outputTax, 750);
+  assert.equal(split.inputTaxCapitalised, 300);
 });
 
 test('the return ties to the control account when the books are right', () => {

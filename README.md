@@ -35,6 +35,17 @@ Modelled on modern cloud bookkeeping workflows and the
   you have committed — a document states facts and never names the treatment, and the wrong
   classifications offered beside the right one are other real treatments rather than filler.
   Nothing is marked until you press Check, and nothing reaches the ledger until the entry is right.
+- **Purchase cycle — order, receive, invoice, three-way match** — the procure-to-pay loop a
+  purchase ledger actually runs. Raising an order posts nothing, because a commitment is not a
+  transaction; the delivery is recorded against it as it happened, short when it arrived short;
+  only then can a supplier bill be posted. The match compares what was **ordered**, what was
+  **received** and what was **billed**, line by line, and is re-run server-side on every post — a
+  request that skips the browser still cannot get a bill for goods that never arrived past the
+  control, and the refusal names the line at fault. The posted bill is struck from what arrived,
+  not from what was ordered, so the difference between the two figures is the whole test. Sales
+  invoices and supplier bills can then be reversed with **credit and debit notes** that link back
+  to the document they undo, bracket their figures the way a ledger does, net off in the tax and
+  sub-ledger controls, and never record the original a second time.
 - **Exam Journal Lab** — generates complex exam-style journals and period-end adjustments from a
   seeded pool, so no two questions are alike. The student works the entry against a progressive
   three-rung hint ladder, checks it for partial credit, and posts it to the live ledger — where the
@@ -91,6 +102,7 @@ Demo login: `student@fastudio.app` / `fastudio2025`.
 | `node scripts/learning-loop-e2e.mjs` | Headless-Chrome test of the learning loop — re-test queue before the paper, by-area diagnosis after it, prescription into the Journal Lab |
 | `node scripts/working-papers-e2e.mjs` | Headless-Chrome test of the working papers — tie-outs, trial balance footing, lead schedule lines and tickmarks |
 | `node scripts/inbox-e2e.mjs` | Headless-Chrome test of the work inbox — the topic is off the page before the attempt, revealed only after it, and a wrong entry cannot be posted |
+| `node scripts/purchase-cycle-e2e.mjs` | Headless-Chrome test of the purchase cycle — a short delivery, an over-billed invoice refused and the line named, the block lifting once it is corrected, and the posted bill carrying what arrived rather than what was ordered |
 
 ## Architecture
 
@@ -160,7 +172,7 @@ on every pull request:
 | Job | Steps |
 | --- | --- |
 | **quality** | `npm ci` → `prisma generate` → `lint` → `tsc --noEmit` → `npm test` |
-| **e2e** | `npm ci` → `prisma db push` → `next build` → start the production server → `smoke.mjs` (25 contract checks) → `reversal-test.mjs` (23 audit-trail checks) → `practice-lab-e2e.mjs` (browser test: solve, post, statements move) → `learning-loop-e2e.mjs` (browser test: queue, diagnosis, prescription) → `working-papers-e2e.mjs` (browser test: tie-outs, trial balance, lead schedule) → `inbox-e2e.mjs` (browser test: topic withheld until attempted, correct entry required to post) |
+| **e2e** | `npm ci` → `prisma db push` → `next build` → start the production server → `smoke.mjs` (43 contract checks) → `reversal-test.mjs` (23 audit-trail checks) → `practice-lab-e2e.mjs` (browser test: solve, post, statements move) → `learning-loop-e2e.mjs` (browser test: queue, diagnosis, prescription) → `working-papers-e2e.mjs` (browser test: tie-outs, trial balance, lead schedule) → `inbox-e2e.mjs` (browser test: topic withheld until attempted, correct entry required to post) → `purchase-cycle-e2e.mjs` (browser test: over-billing refused, match cleared on correction, bill struck at the received value) |
 
 The e2e job runs against a `postgres:16-alpine` service container — the same
 provider as production, so these tests exercise the real `Decimal` and

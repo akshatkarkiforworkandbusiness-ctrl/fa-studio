@@ -15,7 +15,11 @@ export async function GET(_req: Request, context: { params: Promise<{ id: string
       journals: { include: { lines: true }, orderBy: { createdAt: 'desc' } },
       invoices: { orderBy: { createdAt: 'desc' } },
       bankTransactions: { orderBy: { date: 'desc' } },
-      fixedAssets: { orderBy: { assetTag: 'asc' } }
+      fixedAssets: { orderBy: { assetTag: 'asc' } },
+      purchaseOrders: {
+        orderBy: { createdAt: 'desc' },
+        include: { lines: { orderBy: { position: 'asc' } } }
+      }
     }
   });
   if (!company) return NextResponse.json({ error: 'Company not found' }, { status: 404 });

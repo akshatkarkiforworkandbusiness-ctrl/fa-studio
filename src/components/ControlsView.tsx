@@ -3,6 +3,7 @@
 import React, { useMemo, useState } from 'react';
 import { Link2, Landmark, Receipt, Bug, Plus, Trash2, Check, X } from 'lucide-react';
 import type { AccountDef, ComputedAccount, JournalEntryRecord } from '@/lib/accounting-engine';
+import type { DocumentType } from '@/lib/source-documents';
 import {
   BANK_REC_KINDS,
   ERROR_TYPES,
@@ -29,7 +30,7 @@ interface ControlsViewProps {
   ledger: Record<string, ComputedAccount>;
   invoices: Array<{
     number: string;
-    type: 'INVOICE' | 'BILL';
+    type: DocumentType;
     counterparty: string;
     totalAmount: number;
     taxAmount: number;

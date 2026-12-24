@@ -187,7 +187,10 @@ async function restoreLinkedRecord(
     }
 
     default:
-      // MANUAL / CLOSING / REVERSAL entries have no linked record.
+      // MANUAL / CLOSING / REVERSAL entries have no linked record, and a
+      // credit or debit note needs none of its own: a note is applied
+      // against the document it reverses rather than settled, so there is
+      // no status to put back when its entry is cancelled.
       break;
   }
 }

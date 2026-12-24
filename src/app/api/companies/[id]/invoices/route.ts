@@ -10,20 +10,31 @@ import {
   assertYearOpen,
   guard,
   loadOwnedCompany,
-  RuleError,
-  round2
+  RuleError
 } from '@/lib/company-rules';
 import { serialize } from '@/lib/serialize';
+import {
+  acceptsAccount,
+  accountRejection,
+  buildDocumentJournal,
+  documentAmounts,
+  documentLabel
+} from '@/lib/source-documents';
 
 const InvoiceSchema = z.object({
-  type: z.enum(['INVOICE', 'BILL']),
+  type: z.enum(['INVOICE', 'BILL', 'CREDIT_NOTE', 'DEBIT_NOTE']),
   number: z.string().min(1).max(40),
   counterparty: z.string().min(1).max(120),
   issueDate: z.string().min(8).max(20),
   dueDate: z.string().min(8).max(20),
   netAmount: z.number().positive().max(1_000_000_000),
   taxRate: z.number().min(0).max(50),
-  accountCode: z.string().min(1)
+  accountCode: z.string().min(1),
+  // The document this one reverses. Optional at the API because a note can
+  // be raised standalone, but the UI always supplies it — a credit note
+  // that does not say which invoice it credits cannot be reconciled to the
+  // sale it is undoing.
+  againstNumber: z.string().min(1).max(40).optional()
 });
 
 export async function POST(req: Request, context: { params: Promise<{ id: string }> }) {
@@ -41,7 +52,8 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
 
     await assertYearOpen(company);
 
-    const { type, number, counterparty, issueDate, dueDate, netAmount, taxRate, accountCode } = parsed.data;
+    const { type, number, counterparty, issueDate, dueDate, netAmount, taxRate, accountCode, againstNumber } =
+      parsed.data;
 
     const available = accountCodeSet(company.accounts);
     // The revenue/expense account the user picked, plus the control accounts
@@ -54,20 +66,20 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
       'ledger'
     );
 
-    const expectedCategory = type === 'INVOICE' ? 'Income' : 'Expense';
+    // A credit note sits on the sales side and a debit note on the purchase
+    // side, because each one reverses the document it is issued against —
+    // checking it here stops a note being posted to the opposite control
+    // account from the entry it is meant to cancel.
     const chosen = await prisma.ledgerAccount.findFirst({
       where: { companyId: company.id, code: accountCode }
     });
-    if (chosen && chosen.category !== expectedCategory) {
-      throw new RuleError(
-        400,
-        `${type === 'INVOICE' ? 'Sales invoices' : 'Supplier bills'} must post to an ` +
-          `${expectedCategory} account — ${accountCode} is a ${chosen.category} account.`
-      );
+    if (chosen && !acceptsAccount(type, chosen.category, accountCode)) {
+      throw new RuleError(400, accountRejection(type, chosen.category, accountCode));
     }
 
-    const taxAmount = round2(netAmount * (taxRate / 100));
-    const totalAmount = round2(netAmount + taxAmount);
+    // Struck once and shared with the guest path, so a credit note cannot
+    // post one total to the ledger and another to the document register.
+    const amounts = documentAmounts(netAmount, taxRate);
 
     const doc = await prisma.invoiceOrBill.create({
       data: {
@@ -77,12 +89,13 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
         counterparty,
         issueDate,
         dueDate,
-        netAmount,
+        netAmount: amounts.netAmount,
         taxRate,
-        taxAmount,
-        totalAmount,
+        taxAmount: amounts.taxAmount,
+        totalAmount: amounts.totalAmount,
         accountCode,
-        status: 'OPEN'
+        status: 'OPEN',
+        againstNumber: againstNumber ?? null
       }
     });
 
@@ -93,24 +106,19 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
     // bill is NOT recoverable under US sales tax — unlike VAT — so it is
     // capitalised into the expense instead of being debited back to the
     // payable. Netting the two sides would be VAT mechanics, which do not
-    // apply to a USD ledger.
-    const lines = type === 'INVOICE'
-      ? [
-          { accountCode: ACCT.RECEIVABLES, debit: totalAmount, credit: 0 },
-          { accountCode, debit: 0, credit: netAmount },
-          ...(taxAmount > 0 ? [{ accountCode: ACCT.SALES_TAX, debit: 0, credit: taxAmount }] : [])
-        ]
-      : [
-          { accountCode, debit: totalAmount, credit: 0 },
-          { accountCode: ACCT.PAYABLES, debit: 0, credit: totalAmount }
-        ];
+    // apply to a USD ledger. A credit note runs the sales entry backwards
+    // and a debit note the purchase entry, which is what makes an invoice
+    // and its note cancel to nil.
+    const lines = buildDocumentJournal(type, amounts, accountCode);
 
     const journal = await prisma.journalEntry.create({
       data: {
         companyId: company.id,
         reference: number,
         date: issueDate,
-        description: `${type === 'INVOICE' ? 'Sales Invoice' : 'Supplier Bill'} — ${counterparty}`,
+        description:
+          `${documentLabel(type)} — ${counterparty}` +
+          (againstNumber ? ` (against ${againstNumber})` : ''),
         sourceType: type,
         lines: { create: lines }
       },
