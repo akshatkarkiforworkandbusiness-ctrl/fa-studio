@@ -44,6 +44,10 @@ async function main() {
   check('openingDr is number', typeof opening, 'number');
 
   const cid = c.id;
+  // The single-company route wraps the payload; re-reading after a write is
+  // how these checks observe what actually reached the database.
+  const readCompany = async () =>
+    (await (await fetch(`${BASE}/api/companies/${cid}`, { headers: H })).json()).company;
   const post = (path, body) => fetch(`${BASE}/api/companies/${cid}${path}`, {
     method: 'POST', headers: { 'Content-Type': 'application/json', ...H }, body: JSON.stringify(body)
   }).then(async r => ({ status: r.status, body: await r.json().catch(() => null) }));
@@ -91,7 +95,12 @@ async function main() {
     c.accounts.find(a => a.code === '1220') ?? c.accounts.find(a => a.category === 'Expense');
   check('bill account present', !!billAccount, 'true');
 
-  const journalsBefore = c.journals.length;
+  // Taken from a fresh read rather than the payload fetched at the top:
+  // depreciation and the bank-feed match both post journals of their own
+  // between the two, so comparing against the original count would fail an
+  // order that genuinely posted nothing.
+  const beforeOrder = await readCompany();
+  const journalsBefore = beforeOrder.journals.length;
   const ordered = [
     { description: 'Steel casing', quantity: 10, unitPrice: 50 },
     { description: 'Copper wire', quantity: 20, unitPrice: 12.5 }
@@ -109,7 +118,7 @@ async function main() {
 
   // A purchase order is a commitment, not a transaction: nothing has been
   // bought, received or invoiced yet, so the ledger must not have moved.
-  const afterOrder = await (await fetch(`${BASE}/api/companies/${cid}`, { headers: H })).json();
+  const afterOrder = await readCompany();
   check('order posts no journal', afterOrder.journals.length, journalsBefore);
 
   // Nothing has arrived, so there is nothing to bill against.
@@ -153,7 +162,7 @@ async function main() {
   });
   check('matching bill posts', okBill.status, 201);
 
-  const afterPost = await (await fetch(`${BASE}/api/companies/${cid}`, { headers: H })).json();
+  const afterPost = await readCompany();
   const posted = afterPost.purchaseOrders.find(o => o.id === po.body.id);
   check('order marked POSTED', posted?.status, 'POSTED');
   const bill = afterPost.invoices.find(d => d.number === 'BILL-PO-OK');
@@ -163,6 +172,8 @@ async function main() {
   //    on the document and in the journal narrative, or it cannot be traced
   //    back to the sale it is undoing.
   const sale = c.invoices.find(d => d.type === 'INVOICE');
+  check('seeded sale to credit', !!sale, 'true');
+  if (!sale) throw new Error('no seeded sales invoice to credit');
   const noteNumber = `CN-${Date.now().toString().slice(-6)}`;
   const note = await post('/invoices', {
     type: 'CREDIT_NOTE', number: noteNumber, counterparty: sale.counterparty,
@@ -172,7 +183,7 @@ async function main() {
   check('credit note posts', note.status, 201);
   check('credit note stores the link', note.body?.invoice?.againstNumber, sale.number);
 
-  const afterNote = await (await fetch(`${BASE}/api/companies/${cid}`, { headers: H })).json();
+  const afterNote = await readCompany();
   const stored = afterNote.invoices.find(d => d.number === noteNumber);
   check('link survives a round trip', stored?.againstNumber, sale.number);
   const noteJournal = afterNote.journals.find(j => j.reference === noteNumber);
