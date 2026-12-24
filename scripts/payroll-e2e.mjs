@@ -207,7 +207,11 @@ const SCENARIO = String.raw`
   const preview = await until(() => $('[data-testid="payroll-preview"]'));
   if (!preview) { fail('no payroll preview was computed'); return report; }
 
-  const previewRows = $$('[data-testid="payroll-preview"] tbody tr');
+  // The totals row lives in the same tbody as the employee rows, so it has
+  // to be excluded by testid — counting every <tr> would always be one too
+  // many and hide a genuinely missing payslip behind a correct-looking sum.
+  const previewRows = $$('[data-testid="payroll-preview"] tbody tr')
+    .filter(r => !r.hasAttribute('data-testid'));
   if (previewRows.length !== 2) fail('expected 2 preview rows, got ' + previewRows.length);
 
   const totals = await until(() => $('[data-testid="payroll-totals"]'));
