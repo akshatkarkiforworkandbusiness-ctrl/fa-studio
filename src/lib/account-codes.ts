@@ -43,7 +43,31 @@ export const ACCT = {
   /** Gain or loss on disposal of a non-current asset (IAS 16.68). */
   DISPOSAL_GAIN_LOSS: '4900',
   /** Bad-debt charge against the allowance, and IAS 2 inventory write-downs. */
-  IMPAIRMENT_EXPENSE: '5800'
+  IMPAIRMENT_EXPENSE: '5800',
+
+  // --- Payroll ---------------------------------------------------------
+  // Gross pay is not net pay and neither is the employer's cost, so payroll
+  // needs its own expense and liability accounts rather than borrowing
+  // Salaries and Accruals: the withholdings are owed to the IRS and to the
+  // pension provider, and a single "accruals" bucket cannot be reconciled to
+  // either of them when they are actually remitted.
+
+  /** Gross pay earned by the employees in the period. */
+  SALARIES: '5100',
+  /** The employer's own share of Social Security and Medicare. */
+  PAYROLL_TAX_EXPENSE: '5110',
+  /** The employer's matching pension contribution. */
+  PENSION_EXPENSE: '5120',
+  /** Federal income tax withheld from employees, owed to the IRS. */
+  FEDERAL_TAX_PAYABLE: '2140',
+  /** Social Security withheld from both sides, owed to the IRS. */
+  SOCIAL_SECURITY_PAYABLE: '2150',
+  /** Medicare withheld from both sides, owed to the IRS. */
+  MEDICARE_PAYABLE: '2160',
+  /** Employee and employer pension contributions, owed to the provider. */
+  PENSION_PAYABLE: '2170',
+  /** Net pay, owed to the employees until the run settles it. */
+  SALARIES_PAYABLE: '2180'
 } as const;
 
 export type AccountCode = (typeof ACCT)[keyof typeof ACCT];

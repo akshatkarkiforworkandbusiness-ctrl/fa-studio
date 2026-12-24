@@ -19,6 +19,11 @@ export async function GET(_req: Request, context: { params: Promise<{ id: string
       purchaseOrders: {
         orderBy: { createdAt: 'desc' },
         include: { lines: { orderBy: { position: 'asc' } } }
+      },
+      employees: { orderBy: { position: 'asc' } },
+      payrollRuns: {
+        orderBy: { createdAt: 'desc' },
+        include: { lines: { orderBy: { position: 'asc' } } }
       }
     }
   });

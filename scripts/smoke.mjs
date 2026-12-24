@@ -190,7 +190,99 @@ async function main() {
   check('journal narrative names the invoice',
     String(noteJournal?.description ?? '').includes(`(against ${sale.number})`), 'true');
 
-  // 7. Exam answers must never reach the browser.
+  // 7. Payroll. Gross, net and cost are three different figures; the
+  //    withholding is a liability of its own; and settling the run in two
+  //    independent steps leaves nothing outstanding at the end.
+  const empRes = await post('/payroll', {
+    action: 'save-employee',
+    name: 'Priya Nair', role: 'Finance Assistant',
+    annualSalary: 60000, pensionPct: 5, employerPensionPct: 5
+  });
+  check('employee added', empRes.status, 201);
+  const empId = empRes.body?.id;
+  check('employee has an id', !!empId, 'true');
+
+  const beforeRun = await readCompany();
+  const payrollJournalsBefore = beforeRun.journals.length;
+
+  const runRes = await post('/payroll', {
+    action: 'post', periodStart: '2025-12-01', periodEnd: '2025-12-31',
+    payDate: '2025-12-31', periodsPerYear: 12
+  });
+  check('payroll posts', runRes.status, 201);
+  check('run number issued', runRes.body?.run?.number, 'PAY-0001');
+
+  const afterRun = await readCompany();
+  check('payroll posts one journal', afterRun.journals.length, payrollJournalsBefore + 1);
+
+  const prun = afterRun.payrollRuns.find(r => r.number === 'PAY-0001');
+  check('run is in the register', !!prun, 'true');
+  const pline = prun?.lines?.[0];
+  check('payslip carries gross', (pline?.grossPay ?? 0) > 0, 'true');
+  check('net sits below gross', (pline?.netPay ?? 0) < (pline?.grossPay ?? 0), 'true');
+  check('cost sits above gross', (pline?.employerCost ?? 0) > (pline?.grossPay ?? 0), 'true');
+
+  // The journal must balance, and its debits are the employer cost — not
+  // gross pay, which is the figure the employee is paid rather than the
+  // figure the period costs.
+  const pj = afterRun.journals.find(j => j.reference === 'PAY-0001');
+  const pjDr = (pj?.lines ?? []).reduce((s, l) => s + Number(l.debit), 0);
+  const pjCr = (pj?.lines ?? []).reduce((s, l) => s + Number(l.credit), 0);
+  check('payroll journal balances', Math.round(pjDr * 100), Math.round(pjCr * 100));
+  check('journal debits the employer cost',
+    Math.round(pjDr * 100), Math.round(Number(pline?.employerCost ?? 0) * 100));
+
+  // Paying a period twice would double that month's expense.
+  const dup = await post('/payroll', {
+    action: 'post', periodStart: '2025-12-01', periodEnd: '2025-12-31',
+    payDate: '2025-12-31', periodsPerYear: 12
+  });
+  check('duplicate period refused', dup.status, 409);
+
+  // Paying the staff settles net pay and nothing else: the tax withheld
+  // from them is still owed to the revenue authority.
+  const payRes = await post('/payroll', { action: 'pay', runId: prun.id, date: '2025-12-31' });
+  check('net pay settles', payRes.status, 201);
+  const afterPay = await readCompany();
+  const paidRun = afterPay.payrollRuns.find(r => r.id === prun.id);
+  check('run records the payment', !!paidRun?.paidDate, 'true');
+  check('withholding still outstanding', paidRun?.remittedDate ?? null, null);
+
+  const remitRes = await post('/payroll', { action: 'remit', runId: prun.id, date: '2026-01-15' });
+  check('withholding remits', remitRes.status, 201);
+
+  const settled = await readCompany();
+  const finalRun = settled.payrollRuns.find(r => r.id === prun.id);
+  check('run fully settled', !!finalRun?.paidDate && !!finalRun?.remittedDate, 'true');
+
+  // Net every payroll entry against its account: every liability the run
+  // created must be nil, and the cash that left must be the run's cost.
+  const netBy = {};
+  for (const j of settled.journals.filter(j => j.reference === 'PAY-0001')) {
+    for (const l of j.lines) {
+      netBy[l.accountCode] = (netBy[l.accountCode] ?? 0) + Number(l.debit) - Number(l.credit);
+    }
+  }
+  for (const code of ['2140', '2150', '2160', '2170', '2180']) {
+    check(`payable ${code} cleared`, Math.round((netBy[code] ?? 0) * 100), 0);
+  }
+  check('cash out equals the employer cost',
+    Math.round(-(netBy['1200'] ?? 0) * 100), Math.round(Number(pline?.employerCost ?? 0) * 100));
+
+  // Changing a salary must not restate a payslip already issued.
+  const editRes = await post('/payroll', {
+    action: 'save-employee', id: empId,
+    name: 'Priya Nair', role: 'Finance Assistant',
+    annualSalary: 90000, pensionPct: 5, employerPensionPct: 5
+  });
+  check('employee edited', editRes.status, 201);
+  const afterEdit = await readCompany();
+  check('register rate changed',
+    Number(afterEdit.employees.find(e => e.id === empId)?.annualSalary ?? 0), 90000);
+  const unchanged = afterEdit.payrollRuns.find(r => r.id === prun.id)?.lines?.[0];
+  check('issued payslip not restated', Number(unchanged?.grossPay ?? 0), pline?.grossPay);
+
+  // 8. Exam answers must never reach the browser.
   const pq = await (await fetch(`${BASE}/api/exam/questions`)).json();
   const leaks = ['answer', 'expected', 'explanation', 'working'].filter(k => JSON.stringify(pq).includes(`"${k}"`));
   check('exam leak check', leaks.length ? `LEAK ${leaks}` : 'clean', 'clean');

@@ -48,6 +48,8 @@ model CompanyScenario {
   bankTransactions BankTransaction[]
   fixedAssets      FixedAsset[]
   purchaseOrders   PurchaseOrder[]
+  employees        Employee[]
+  payrollRuns      PayrollRun[]
 
   @@unique([userId, slug])
 }
@@ -164,6 +166,81 @@ model PurchaseOrderLine {
   quantity         Decimal       @default(0)
   unitPrice        Decimal       @default(0)
   quantityReceived Decimal       @default(0)
+}
+
+// Payroll master data: the people the business pays.
+//
+// Salary and contribution rates live here rather than on the run because
+// they change between periods — a pay rise is an edit to the employee, not
+// a restatement of the payslips already issued.
+model Employee {
+  id                 String          @id @default(cuid())
+  companyId          String
+  company            CompanyScenario @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  name               String
+  role               String
+  annualSalary       Decimal
+  // Decimal would be wrong for a rate that is divided by 100 into a
+  // percentage, and Float is exact enough for a figure that never gets
+  // summed across rows.
+  pensionPct         Float           @default(0)
+  employerPensionPct Float           @default(0)
+  // Ordering within the register, so a reload presents the staff in the
+  // sequence they were entered rather than by primary key.
+  position           Int
+  createdAt          DateTime        @default(now())
+}
+
+// One payroll for one period. The run is created only when it is posted:
+// a preview that has not reached the ledger is not a record of anything,
+// so there is no draft state to lose on a reload.
+model PayrollRun {
+  id             String          @id @default(cuid())
+  companyId      String
+  company        CompanyScenario @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  number         String
+  periodStart    String
+  periodEnd      String
+  payDate        String
+  periodsPerYear Int
+  // Two settlements rather than one status, because net pay and the
+  // withheld tax leave on different days — paying the staff does not remit
+  // the tax, and remitting the tax does not pay the staff.
+  paidDate       String?
+  remittedDate   String?
+  // Set when the payroll journal reaches the ledger, so the run reads back
+  // to the entry it produced after a reload.
+  journalRef     String?
+  createdAt      DateTime        @default(now())
+  lines          PayrollLine[]
+}
+
+// A payslip as struck: a snapshot of what was computed for that period,
+// not a live view of the employee. Every figure is stored because the
+// journal it posted has to be reproducible from the record alone.
+model PayrollLine {
+  id                     String       @id @default(cuid())
+  payrollRunId           String
+  payrollRun             PayrollRun   @relation(fields: [payrollRunId], references: [id], onDelete: Cascade)
+  position               Int
+  // A reference rather than a relation, for the same reason a credit note
+  // holds `againstNumber`: a payslip records a figure at a point in time,
+  // and the employee's salary rising next month must not rewrite it.
+  employeeId             String
+  name                   String
+  role                   String
+  grossPay               Decimal      @default(0)
+  pensionEmployee        Decimal      @default(0)
+  taxablePay             Decimal      @default(0)
+  incomeTax              Decimal      @default(0)
+  socialSecurity         Decimal      @default(0)
+  medicare               Decimal      @default(0)
+  additionalMedicare     Decimal      @default(0)
+  netPay                 Decimal      @default(0)
+  pensionEmployer        Decimal      @default(0)
+  employerSocialSecurity Decimal      @default(0)
+  employerMedicare       Decimal      @default(0)
+  employerCost           Decimal      @default(0)
 }
 
 model BankTransaction {

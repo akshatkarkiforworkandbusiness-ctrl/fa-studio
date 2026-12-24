@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   LayoutDashboard, Briefcase, Landmark, FileText, HardDrive, BookOpen, BarChart3,
   GraduationCap, ClipboardCheck, LogIn, LogOut, Building2, Menu, CalendarClock,
-  Receipt, Lightbulb, Link2, NotebookPen, FileCheck2, Inbox, Truck
+  Receipt, Lightbulb, Link2, NotebookPen, FileCheck2, Inbox, Truck, Users
 } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
 import { AuthModal, type AuthUser } from './AuthModal';
@@ -13,6 +13,17 @@ import { InternshipMissionView } from './InternshipMissionView';
 import { BankFeedView } from './BankFeedView';
 import { InvoicesBillsView, type CreateDocPayload, type InvoiceRecord } from './InvoicesBillsView';
 import { PurchaseCycleView } from './PurchaseCycleView';
+import { PayrollView } from './PayrollView';
+import {
+  PAYROLL_SOURCE,
+  buildPayrollJournal,
+  buildPayrollPayment,
+  buildPayrollRemittance,
+  computePayroll,
+  summarise,
+  yearToDate
+} from '@/lib/payroll';
+import type { EmployeeRecord, PayrollComputation, PayrollRunRecord } from '@/lib/payroll';
 import {
   buildThreeWayMatch,
   createPurchaseOrder,
@@ -69,6 +80,8 @@ interface CompanyWorkspace {
   bankTransactions: BankFeedItem[];
   fixedAssets: FixedAssetRecord[];
   purchaseOrders: PurchaseOrder[];
+  employees: EmployeeRecord[];
+  payrollRuns: PayrollRunRecord[];
   fiscalYearEnd: string;
 }
 
@@ -88,6 +101,11 @@ function buildGuestWorkspaces(): CompanyWorkspace[] {
     // not something a company is shown already having done — and starting
     // empty means the first order they raise is theirs to follow through.
     purchaseOrders: [],
+    // Payroll starts empty for the same reason purchasing does: the register
+    // is something the student sets up, and starting with staff already
+    // entered would hide the step where the rates are chosen.
+    employees: [],
+    payrollRuns: [],
     fiscalYearEnd: s.fiscalYearEnd
   }));
 }
@@ -440,6 +458,189 @@ export function AppShell() {
         }
       : c));
     notify(`Three-way match passed — bill ${input.invoiceNumber} posted to the GL.`);
+  }
+
+  /** Shared transport for the payroll cycle's five steps. */
+  async function callPayrollApi(payload: Record<string, unknown>) {
+    const res = await fetch(`/api/companies/${activeCompany.id}/payroll`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (res.ok) {
+      await syncFromServer();
+      return;
+    }
+    const data = await res.json().catch(() => null);
+    const message = data?.error || 'That payroll step could not be saved.';
+    notify(message);
+    throw new Error(message);
+  }
+
+  async function handleSaveEmployee(input: {
+    id?: string;
+    name: string;
+    role: string;
+    annualSalary: number;
+    pensionPct: number;
+    employerPensionPct: number;
+  }) {
+    const verb = input.id ? 'updated' : 'added to';
+    if (user) {
+      await callPayrollApi({ action: 'save-employee', ...input });
+      notify(`${input.name} ${verb} the payroll register.`);
+      return;
+    }
+    // Only the rate is editable after the fact: payslips already issued keep
+    // the figures they were struck at, so a rise next month cannot restate
+    // last month. Deleting follows the same rule — the snapshot survives.
+    const saved: EmployeeRecord = {
+      id: input.id ?? `emp-${Date.now()}`,
+      name: input.name,
+      role: input.role,
+      annualSalary: input.annualSalary,
+      pensionPct: input.pensionPct,
+      employerPensionPct: input.employerPensionPct
+    };
+    setCompanies(prev => prev.map(c => c.id === activeCompany.id
+      ? {
+          ...c,
+          employees: input.id
+            ? c.employees.map(e => (e.id === input.id ? saved : e))
+            : [...c.employees, saved]
+        }
+      : c));
+    notify(`${input.name} ${verb} the payroll register.`);
+  }
+
+  async function handleDeleteEmployee(id: string) {
+    if (user) {
+      await callPayrollApi({ action: 'delete-employee', id });
+      notify('Removed from the register. Issued payslips keep their figures.');
+      return;
+    }
+    const gone = activeCompany.employees.find(e => e.id === id);
+    setCompanies(prev => prev.map(c => c.id === activeCompany.id
+      ? { ...c, employees: c.employees.filter(e => e.id !== id) }
+      : c));
+    notify(`${gone?.name ?? 'Employee'} removed from the register. Issued payslips keep their figures.`);
+  }
+
+  async function handlePostRun(input: {
+    periodStart: string;
+    periodEnd: string;
+    payDate: string;
+    periodsPerYear: number;
+  }) {
+    if (user) {
+      await callPayrollApi({ action: 'post', ...input });
+      notify(`Payroll for the period ending ${input.periodEnd} posted to the GL.`);
+      return;
+    }
+    if (closed) throw new Error(closedError);
+    if (activeCompany.employees.length === 0) {
+      throw new Error('Add at least one employee before running payroll.');
+    }
+    // The guest path applies the period guard the API enforces, so the
+    // sandbox cannot post the run the server would have refused: paying a
+    // period twice doubles the expense for that month.
+    const clash = activeCompany.payrollRuns.find(r => r.periodEnd === input.periodEnd);
+    if (clash) {
+      throw new Error(
+        `Payroll for the period ending ${input.periodEnd} has already been posted as ${clash.number}.`
+      );
+    }
+
+    const computation = computePayroll({
+      employees: activeCompany.employees,
+      ...input,
+      ytd: yearToDate(activeCompany.payrollRuns, activeCompany.fiscalYearEnd)
+    });
+
+    const number = `PAY-${String(activeCompany.payrollRuns.length + 1).padStart(4, '0')}`;
+    const newRun: PayrollRunRecord = {
+      id: `pay-${Date.now()}`,
+      number,
+      periodStart: input.periodStart,
+      periodEnd: input.periodEnd,
+      payDate: input.payDate,
+      periodsPerYear: input.periodsPerYear,
+      paidDate: null,
+      remittedDate: null,
+      journalRef: number,
+      lines: computation.lines
+    };
+    const newJournal: JournalEntryRecord = {
+      id: `jrn-${Date.now()}`,
+      reference: number,
+      date: input.periodEnd,
+      description: `Payroll — ${input.periodStart} to ${input.periodEnd} (${computation.lines.length} employees)`,
+      sourceType: PAYROLL_SOURCE,
+      lines: buildPayrollJournal(computation)
+    };
+    setCompanies(prev => prev.map(c => c.id === activeCompany.id
+      ? { ...c, payrollRuns: [newRun, ...c.payrollRuns], journals: [newJournal, ...c.journals] }
+      : c));
+    notify(
+      `Payroll ${number} posted — ${computation.totals.grossPay.toFixed(2)} gross, ` +
+      `${computation.totals.netPay.toFixed(2)} net, ${computation.totals.employerCost.toFixed(2)} cost.`
+    );
+  }
+
+  async function handleSettle(runId: string, kind: 'pay' | 'remit', date: string) {
+    if (user) {
+      await callPayrollApi({ action: kind, runId, date });
+      notify(kind === 'pay'
+        ? 'Net pay settled — the withheld tax and contributions are still outstanding.'
+        : 'Withholding remitted — every liability on this run is cleared.');
+      return;
+    }
+    if (closed) throw new Error(closedError);
+
+    const run = activeCompany.payrollRuns.find(r => r.id === runId);
+    if (!run) throw new Error('Payroll run not found.');
+    if (kind === 'pay' && run.paidDate) {
+      throw new Error(`Net pay for ${run.number} was already settled on ${run.paidDate}.`);
+    }
+    if (kind === 'remit' && run.remittedDate) {
+      throw new Error(`Withholding for ${run.number} was already remitted on ${run.remittedDate}.`);
+    }
+
+    // Struck from the stored lines rather than recomputed from the current
+    // rates: a pay rise between posting and payment must not change what is
+    // being paid out.
+    const computation: PayrollComputation = {
+      periodStart: run.periodStart,
+      periodEnd: run.periodEnd,
+      payDate: run.payDate,
+      periodsPerYear: run.periodsPerYear,
+      lines: run.lines,
+      totals: summarise(run.lines)
+    };
+    const lines = kind === 'pay' ? buildPayrollPayment(computation) : buildPayrollRemittance(computation);
+    const newJournal: JournalEntryRecord = {
+      id: `jrn-${Date.now()}`,
+      reference: run.number,
+      date,
+      description: kind === 'pay'
+        ? `Payroll settlement — ${run.number} (net pay)`
+        : `Payroll remittance — ${run.number} (withheld tax and contributions)`,
+      sourceType: PAYROLL_SOURCE,
+      lines
+    };
+
+    setCompanies(prev => prev.map(c => c.id === activeCompany.id
+      ? {
+          ...c,
+          payrollRuns: c.payrollRuns.map(r => (r.id === runId
+            ? (kind === 'pay' ? { ...r, paidDate: date } : { ...r, remittedDate: date })
+            : r)),
+          journals: [newJournal, ...c.journals]
+        }
+      : c));
+    notify(kind === 'pay'
+      ? 'Net pay settled — the withheld tax and contributions are still outstanding.'
+      : 'Withholding remitted — every liability on this run is cleared.');
   }
 
   async function handleRunDepreciation(assetId: string) {
@@ -818,6 +1019,7 @@ export function AppShell() {
     { id: 'bank-feed', label: 'Bank Feed Match', icon: Landmark },
     { id: 'invoices', label: 'Invoices & Bills', icon: FileText },
     { id: 'purchasing', label: 'Purchase Cycle', icon: Truck },
+    { id: 'payroll', label: 'Payroll', icon: Users },
     { id: 'assets', label: 'Fixed Assets (IAS 16)', icon: HardDrive },
     { id: 'period-end', label: 'Period-End Close', icon: CalendarClock },
     { id: 'revenue', label: 'IFRS 15 Revenue', icon: Receipt },
@@ -996,6 +1198,17 @@ export function AppShell() {
               onCreateOrder={handleCreateOrder}
               onRecordReceipt={handleReceiveGoods}
               onPostBill={handlePostBill}
+            />
+          )}
+          {activeTab === 'payroll' && (
+            <PayrollView
+              employees={activeCompany.employees}
+              runs={activeCompany.payrollRuns}
+              fiscalYearEnd={activeCompany.fiscalYearEnd}
+              onSaveEmployee={handleSaveEmployee}
+              onDeleteEmployee={handleDeleteEmployee}
+              onPostRun={handlePostRun}
+              onSettle={handleSettle}
             />
           )}
           {activeTab === 'assets' && (

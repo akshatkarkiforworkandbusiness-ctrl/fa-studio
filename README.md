@@ -46,6 +46,20 @@ Modelled on modern cloud bookkeeping workflows and the
   invoices and supplier bills can then be reversed with **credit and debit notes** that link back
   to the document they undo, bracket their figures the way a ledger does, net off in the tax and
   sub-ledger controls, and never record the original a second time.
+- **Payroll — gross, net and cost** — the recurring job every accountant runs, and the one place
+  where three figures that are routinely blurred into one are never the same number: what the
+  employee **earns**, what they **take home**, and what the business **costs**. Set up the people
+  and their pension rates, run a period, and the preview is computed by the *same function the
+  server posts with*, from the same year-to-date figures — so the numbers you approve are the
+  numbers that reach the ledger. The 2025 withholding rules are the real ones, and the two details
+  people get wrong are modelled properly: the Social Security wage base and the Additional Medicare
+  threshold are **annual**, so a period's withholding depends on what has already been paid this
+  year (someone who crosses $176,100 in November stops accruing in November, not in January), and a
+  pre-tax pension contribution reduces income tax but **not** Social Security or Medicare. A period
+  can only be posted once. The run then settles in two independent steps — pay the staff, then remit
+  what was withheld for them — because paying your employees does not discharge the tax you took
+  from them; only after both does every liability the run created read nil, and the cash the
+  business finally parts with equals the **employer cost** rather than gross pay.
 - **Exam Journal Lab** — generates complex exam-style journals and period-end adjustments from a
   seeded pool, so no two questions are alike. The student works the entry against a progressive
   three-rung hint ladder, checks it for partial credit, and posts it to the live ledger — where the
@@ -93,7 +107,7 @@ Demo login: `student@fastudio.app` / `fastudio2025`.
 | Command | What it does |
 | --- | --- |
 | `npm run dev` / `build` / `start` | Next.js dev, production build, production server |
-| `npm test` | Unit tests (`node --test`) — accounting engine, period-end, IFRS/IAS, missions, controls, Journal Lab, learning loop, working papers, work inbox |
+| `npm test` | Unit tests (`node --test`) — accounting engine, period-end, IFRS/IAS, missions, controls, Journal Lab, learning loop, working papers, work inbox, source documents, purchase cycle, payroll |
 | `npm run lint` | ESLint via `next/core-web-vitals` + `next/typescript` |
 | `npm run db:push` / `db:seed` / `db:studio` | Prisma schema, seed data, database GUI |
 | `node scripts/smoke.mjs` | Live API contract test — run against a started server |
@@ -103,6 +117,7 @@ Demo login: `student@fastudio.app` / `fastudio2025`.
 | `node scripts/working-papers-e2e.mjs` | Headless-Chrome test of the working papers — tie-outs, trial balance footing, lead schedule lines and tickmarks |
 | `node scripts/inbox-e2e.mjs` | Headless-Chrome test of the work inbox — the topic is off the page before the attempt, revealed only after it, and a wrong entry cannot be posted |
 | `node scripts/purchase-cycle-e2e.mjs` | Headless-Chrome test of the purchase cycle — a short delivery, an over-billed invoice refused and the line named, the block lifting once it is corrected, and the posted bill carrying what arrived rather than what was ordered |
+| `node scripts/payroll-e2e.mjs` | Headless-Chrome test of payroll — gross, net and cost staying three different figures, cash out equaling the employer cost, a period refused when posted twice, paying the staff leaving the withholding outstanding, and remittance clearing it |
 
 ## Architecture
 
@@ -172,7 +187,7 @@ on every pull request:
 | Job | Steps |
 | --- | --- |
 | **quality** | `npm ci` → `prisma generate` → `lint` → `tsc --noEmit` → `npm test` |
-| **e2e** | `npm ci` → `prisma db push` → `next build` → start the production server → `smoke.mjs` (43 contract checks) → `reversal-test.mjs` (23 audit-trail checks) → `practice-lab-e2e.mjs` (browser test: solve, post, statements move) → `learning-loop-e2e.mjs` (browser test: queue, diagnosis, prescription) → `working-papers-e2e.mjs` (browser test: tie-outs, trial balance, lead schedule) → `inbox-e2e.mjs` (browser test: topic withheld until attempted, correct entry required to post) → `purchase-cycle-e2e.mjs` (browser test: over-billing refused, match cleared on correction, bill struck at the received value) |
+| **e2e** | `npm ci` → `prisma db push` → `next build` → start the production server → `smoke.mjs` (70 contract checks) → `reversal-test.mjs` (23 audit-trail checks) → `practice-lab-e2e.mjs` (browser test: solve, post, statements move) → `learning-loop-e2e.mjs` (browser test: queue, diagnosis, prescription) → `working-papers-e2e.mjs` (browser test: tie-outs, trial balance, lead schedule) → `inbox-e2e.mjs` (browser test: topic withheld until attempted, correct entry required to post) → `purchase-cycle-e2e.mjs` (browser test: over-billing refused, match cleared on correction, bill struck at the received value) → `payroll-e2e.mjs` (browser test: three figures kept apart, cash out equals employer cost, duplicate period refused, two-step settlement) |
 
 The e2e job runs against a `postgres:16-alpine` service container — the same
 provider as production, so these tests exercise the real `Decimal` and

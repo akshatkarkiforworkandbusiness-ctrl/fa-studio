@@ -136,6 +136,12 @@ jobs:
       - name: Purchase cycle browser test (purchase-cycle-e2e.mjs)
         run: node scripts/purchase-cycle-e2e.mjs
 
+      # Payroll: gross, net and cost stay three different figures, cash out
+      # equals the employer cost, a period cannot be posted twice, and paying
+      # the staff leaves the withholding outstanding until it is remitted.
+      - name: Payroll browser test (payroll-e2e.mjs)
+        run: node scripts/payroll-e2e.mjs
+
       - name: Server log on failure
         if: failure()
         run: cat server.log || true
