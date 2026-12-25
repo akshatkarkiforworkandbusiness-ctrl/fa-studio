@@ -181,25 +181,37 @@ const SCENARIO = String.raw`
   report.steps.push('empty stock card');
 
   // --- record one movement ------------------------------------------------
-  const record = async (type, date, reference, quantity, unitCost) => {
+  // opts.expectRefusal waits for the error instead of the row: a movement
+  // the card refuses must not look like a control that silently did nothing.
+  const record = async (type, date, reference, quantity, unitCost, opts = {}) => {
     const addBtn = await tap(() => $('[data-testid="record-movement"]'));
-    if (!addBtn) { fail('record-movement button missing'); return false; }
+    if (!addBtn) { fail('record-movement button missing'); return 'missing'; }
     const form = await until(() => $('[data-testid="movement-form"]'));
-    if (!form) { fail('movement form did not open'); return false; }
+    if (!form) { fail('movement form did not open'); return 'missing'; }
     setVal($('[data-testid="movement-type"]'), type);
     setVal($('[data-testid="movement-date"]'), date);
     setVal($('[data-testid="movement-reference"]'), reference);
     setVal($('[data-testid="movement-quantity"]'), String(quantity));
     if (type === 'RECEIPT') setVal($('[data-testid="movement-unit-cost"]'), String(unitCost));
     const submit = await tap(() => $('[data-testid="movement-submit"]'));
-    if (!submit) { fail('movement submit missing'); return false; }
+    if (!submit) { fail('movement submit missing'); return 'missing'; }
+
+    if (opts.expectRefusal) {
+      const outcome = await until(() =>
+        rows().some(r => r.textContent.includes(reference))
+          ? 'posted'
+          : ($('[data-testid="inventory-error"]') ? 'refused' : null)
+      );
+      return outcome ?? 'missing';
+    }
+
     const row = await until(() => rows().find(r => r.textContent.includes(reference)));
-    if (!row) { fail('no stock card row appeared for ' + reference); return false; }
-    return true;
+    if (!row) { fail('no stock card row appeared for ' + reference); return 'missing'; }
+    return 'posted';
   };
 
-  if (!(await record('RECEIPT', '2025-06-01', 'GRN-1041', 100, 10))) return report;
-  if (!(await record('RECEIPT', '2025-07-01', 'GRN-1042', 50, 12))) return report;
+  if ((await record('RECEIPT', '2025-06-01', 'GRN-1041', 100, 10)) !== 'posted') return report;
+  if ((await record('RECEIPT', '2025-07-01', 'GRN-1042', 50, 12)) !== 'posted') return report;
   if (rows().length !== 2) fail('expected 2 rows after two receipts, got ' + rows().length);
   report.steps.push('two receipts on the card');
 
@@ -216,7 +228,7 @@ const SCENARIO = String.raw`
   report.steps.push('both formulas agree before any issue');
 
   // --- issue 120 units ----------------------------------------------------
-  if (!(await record('ISSUE', '2025-08-01', 'SO-2207', 120))) return report;
+  if ((await record('ISSUE', '2025-08-01', 'SO-2207', 120)) !== 'posted') return report;
 
   const figures = {
     cosFifo: cash($('[data-testid="cos-FIFO"]')?.textContent),
@@ -258,22 +270,20 @@ const SCENARIO = String.raw`
   }
 
   // --- an issue beyond the stock on hand is refused ------------------------
-  if (!(await record('ISSUE', '2025-08-02', 'SO-2208', 500))) {
-    // The refusal is the expected outcome here, so a missing row is only a
-    // failure if no error explained it.
-    const err = await until(() => $('[data-testid="inventory-error"]'));
-    if (!err) fail('an issue of 500 units was neither posted nor refused with a message');
-    else {
-      const text = err.textContent.replace(/\s+/g, ' ');
-      if (!text.includes('500') || !text.includes('30')) {
-        fail('the refusal does not name the shortage: ' + text);
-      } else {
-        report.refusal = text;
-        report.steps.push('over-issue refused');
-      }
-    }
-  } else {
+  const outcome = await record('ISSUE', '2025-08-02', 'SO-2208', 500, 0, { expectRefusal: true });
+  if (outcome === 'posted') {
     fail('an issue of 500 units against 30 in stock was accepted');
+  } else if (outcome === 'missing') {
+    fail('an issue of 500 units was neither posted nor refused with a message');
+  } else {
+    const err = $('[data-testid="inventory-error"]');
+    const text = (err?.textContent ?? '').replace(/\s+/g, ' ');
+    if (!text.includes('500') || !text.includes('30')) {
+      fail('the refusal does not name the shortage: ' + text);
+    } else {
+      report.refusal = text;
+      report.steps.push('over-issue refused');
+    }
   }
   if (rows().length !== 3) fail('the refused issue still reached the card: ' + rows().length + ' rows');
 
