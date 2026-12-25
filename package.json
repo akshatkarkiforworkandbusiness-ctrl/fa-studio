@@ -14,7 +14,7 @@
     "db:push": "prisma db push",
     "db:seed": "tsx prisma/seed.ts",
     "db:studio": "prisma studio",
-    "test": "node --import tsx --test src/lib/__tests__/accounting-engine.test.ts src/lib/__tests__/period-end.test.ts src/lib/__tests__/ifrs15.test.ts src/lib/__tests__/ias38.test.ts src/lib/__tests__/missions.test.ts src/lib/__tests__/controls.test.ts src/lib/__tests__/practice-lab.test.ts src/lib/__tests__/learning-loop.test.ts src/lib/__tests__/working-papers.test.ts src/lib/__tests__/work-inbox.test.ts src/lib/__tests__/source-documents.test.ts src/lib/__tests__/purchase-cycle.test.ts src/lib/__tests__/payroll.test.ts"
+    "test": "node --import tsx --test src/lib/__tests__/accounting-engine.test.ts src/lib/__tests__/period-end.test.ts src/lib/__tests__/ifrs15.test.ts src/lib/__tests__/ias38.test.ts src/lib/__tests__/missions.test.ts src/lib/__tests__/controls.test.ts src/lib/__tests__/practice-lab.test.ts src/lib/__tests__/learning-loop.test.ts src/lib/__tests__/working-papers.test.ts src/lib/__tests__/work-inbox.test.ts src/lib/__tests__/source-documents.test.ts src/lib/__tests__/purchase-cycle.test.ts src/lib/__tests__/payroll.test.ts src/lib/__tests__/inventory-costing.test.ts"
   },
   "dependencies": {
     "@prisma/client": "^6.2.1",

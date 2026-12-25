@@ -60,6 +60,21 @@ Modelled on modern cloud bookkeeping workflows and the
   what was withheld for them — because paying your employees does not discharge the tax you took
   from them; only after both does every liability the run created read nil, and the cash the
   business finally parts with equals the **employer cost** rather than gross pay.
+- **Inventory — IAS 2 cost formulas** — the one area of the syllabus where the same inputs have two
+  correct answers. 100 units at $10, then 50 at $12, then 120 issued costs **$1,240 under FIFO** and
+  **$1,280 under weighted average**: both are right, they answer different questions, and only one
+  of them can reach the ledger. The card values the same history both ways at once, so the
+  comparison is the point rather than a toggle, and it shows the layers FIFO actually consumed
+  (`100 @ $10.00 + 20 @ $12.00`) so the figure follows from the history instead of appearing out of
+  a total. Neither formula invents value — each splits the same receipts between cost of sales and
+  closing stock. An issue beyond the stock on hand is refused with the shortage named, because a
+  card that runs below zero is describing stock the business does not have. The formula is free to
+  choose until something has been valued on the ledger, after which it is an accounting policy:
+  changing it would restate every issue already posted (IAS 8). Closing stock is then tested
+  against net realisable value and written down through Impairment & Write-Down Expense — a
+  write-down takes value off the shelf without taking units off it, and because the card carries
+  the loss forward, a second test at the same NRV finds nothing left to charge rather than writing
+  the same loss down twice.
 - **Exam Journal Lab** — generates complex exam-style journals and period-end adjustments from a
   seeded pool, so no two questions are alike. The student works the entry against a progressive
   three-rung hint ladder, checks it for partial credit, and posts it to the live ledger — where the
@@ -107,7 +122,7 @@ Demo login: `student@fastudio.app` / `fastudio2025`.
 | Command | What it does |
 | --- | --- |
 | `npm run dev` / `build` / `start` | Next.js dev, production build, production server |
-| `npm test` | Unit tests (`node --test`) — accounting engine, period-end, IFRS/IAS, missions, controls, Journal Lab, learning loop, working papers, work inbox, source documents, purchase cycle, payroll |
+| `npm test` | Unit tests (`node --test`) — accounting engine, period-end, IFRS/IAS, missions, controls, Journal Lab, learning loop, working papers, work inbox, source documents, purchase cycle, payroll, inventory costing |
 | `npm run lint` | ESLint via `next/core-web-vitals` + `next/typescript` |
 | `npm run db:push` / `db:seed` / `db:studio` | Prisma schema, seed data, database GUI |
 | `node scripts/smoke.mjs` | Live API contract test — run against a started server |
@@ -118,6 +133,7 @@ Demo login: `student@fastudio.app` / `fastudio2025`.
 | `node scripts/inbox-e2e.mjs` | Headless-Chrome test of the work inbox — the topic is off the page before the attempt, revealed only after it, and a wrong entry cannot be posted |
 | `node scripts/purchase-cycle-e2e.mjs` | Headless-Chrome test of the purchase cycle — a short delivery, an over-billed invoice refused and the line named, the block lifting once it is corrected, and the posted bill carrying what arrived rather than what was ordered |
 | `node scripts/payroll-e2e.mjs` | Headless-Chrome test of payroll — gross, net and cost staying three different figures, cash out equaling the employer cost, a period refused when posted twice, paying the staff leaving the withholding outstanding, and remittance clearing it |
+| `node scripts/inventory-e2e.mjs` | Headless-Chrome test of the stock card — one history valued both ways with neither formula inventing value, the layers FIFO consumed shown on the issue, an over-issue refused with the shortage named, the cost formula locked once stock is valued, and a write-down reducing value without reducing units |
 
 ## Architecture
 
@@ -187,7 +203,7 @@ on every pull request:
 | Job | Steps |
 | --- | --- |
 | **quality** | `npm ci` → `prisma generate` → `lint` → `tsc --noEmit` → `npm test` |
-| **e2e** | `npm ci` → `prisma db push` → `next build` → start the production server → `smoke.mjs` (70 contract checks) → `reversal-test.mjs` (23 audit-trail checks) → `practice-lab-e2e.mjs` (browser test: solve, post, statements move) → `learning-loop-e2e.mjs` (browser test: queue, diagnosis, prescription) → `working-papers-e2e.mjs` (browser test: tie-outs, trial balance, lead schedule) → `inbox-e2e.mjs` (browser test: topic withheld until attempted, correct entry required to post) → `purchase-cycle-e2e.mjs` (browser test: over-billing refused, match cleared on correction, bill struck at the received value) → `payroll-e2e.mjs` (browser test: three figures kept apart, cash out equals employer cost, duplicate period refused, two-step settlement) |
+| **e2e** | `npm ci` → `prisma db push` → `next build` → start the production server → `smoke.mjs` (99 contract checks) → `reversal-test.mjs` (23 audit-trail checks) → `practice-lab-e2e.mjs` (browser test: solve, post, statements move) → `learning-loop-e2e.mjs` (browser test: queue, diagnosis, prescription) → `working-papers-e2e.mjs` (browser test: tie-outs, trial balance, lead schedule) → `inbox-e2e.mjs` (browser test: topic withheld until attempted, correct entry required to post) → `purchase-cycle-e2e.mjs` (browser test: over-billing refused, match cleared on correction, bill struck at the received value) → `payroll-e2e.mjs` (browser test: three figures kept apart, cash out equals employer cost, duplicate period refused, two-step settlement) → `inventory-e2e.mjs` (browser test: one history valued both ways, over-issue refused, formula locked after valuation, write-down without losing units) |
 
 The e2e job runs against a `postgres:16-alpine` service container — the same
 provider as production, so these tests exercise the real `Decimal` and

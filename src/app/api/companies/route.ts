@@ -24,7 +24,8 @@ export async function GET() {
       payrollRuns: {
         orderBy: { createdAt: 'desc' },
         include: { lines: { orderBy: { position: 'asc' } } }
-      }
+      },
+      movements: { orderBy: { position: 'asc' } }
     }
   });
   return NextResponse.json(serialize({ companies }));

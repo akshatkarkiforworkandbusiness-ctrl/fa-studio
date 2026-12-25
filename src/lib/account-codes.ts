@@ -42,6 +42,8 @@ export const ACCT = {
   REVALUATION_SURPLUS: '3200',
   /** Gain or loss on disposal of a non-current asset (IAS 16.68). */
   DISPOSAL_GAIN_LOSS: '4900',
+  /** What goods cost when they leave stores — IAS 2 issues land here. */
+  COST_OF_SALES: '5000',
   /** Bad-debt charge against the allowance, and IAS 2 inventory write-downs. */
   IMPAIRMENT_EXPENSE: '5800',
 

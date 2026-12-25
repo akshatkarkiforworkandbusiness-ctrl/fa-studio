@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   LayoutDashboard, Briefcase, Landmark, FileText, HardDrive, BookOpen, BarChart3,
   GraduationCap, ClipboardCheck, LogIn, LogOut, Building2, Menu, CalendarClock,
-  Receipt, Lightbulb, Link2, NotebookPen, FileCheck2, Inbox, Truck, Users
+  Receipt, Lightbulb, Link2, NotebookPen, FileCheck2, Inbox, Truck, Users, Boxes
 } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
 import { AuthModal, type AuthUser } from './AuthModal';
@@ -14,6 +14,16 @@ import { BankFeedView } from './BankFeedView';
 import { InvoicesBillsView, type CreateDocPayload, type InvoiceRecord } from './InvoicesBillsView';
 import { PurchaseCycleView } from './PurchaseCycleView';
 import { PayrollView } from './PayrollView';
+import { InventoryView } from './InventoryView';
+import {
+  STOCK_SOURCE,
+  buildIssueJournal,
+  buildReceiptJournal,
+  buildWriteDownJournal,
+  computeStockCard,
+  inventoryWriteDown
+} from '@/lib/inventory-costing';
+import type { CostingMethod, StockMovementRecord } from '@/lib/inventory-costing';
 import {
   PAYROLL_SOURCE,
   buildPayrollJournal,
@@ -82,6 +92,8 @@ interface CompanyWorkspace {
   purchaseOrders: PurchaseOrder[];
   employees: EmployeeRecord[];
   payrollRuns: PayrollRunRecord[];
+  movements: StockMovementRecord[];
+  inventoryPolicy: CostingMethod;
   fiscalYearEnd: string;
 }
 
@@ -106,6 +118,11 @@ function buildGuestWorkspaces(): CompanyWorkspace[] {
     // entered would hide the step where the rates are chosen.
     employees: [],
     payrollRuns: [],
+    // The stock card starts empty for the same reason purchasing and payroll
+    // do: a card that already had movements on it would hide the step where
+    // the cost formula is chosen and the first layer is laid down.
+    movements: [],
+    inventoryPolicy: 'FIFO',
     fiscalYearEnd: s.fiscalYearEnd
   }));
 }
@@ -643,6 +660,170 @@ export function AppShell() {
       : 'Withholding remitted — every liability on this run is cleared.');
   }
 
+  /** Shared transport for the stock card's three steps. */
+  async function callInventoryApi(payload: Record<string, unknown>) {
+    const res = await fetch(`/api/companies/${activeCompany.id}/inventory`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (res.ok) {
+      await syncFromServer();
+      return;
+    }
+    const data = await res.json().catch(() => null);
+    const message = data?.error || 'That stock movement could not be recorded.';
+    notify(message);
+    throw new Error(message);
+  }
+
+  async function handleSetPolicy(method: CostingMethod) {
+    if (user) {
+      await callInventoryApi({ action: 'set-policy', method });
+      notify(`Cost formula set to ${method === 'FIFO' ? 'FIFO' : 'weighted average'}.`);
+      return;
+    }
+    // Receipts do not depend on the formula — a receipt costs what the
+    // supplier charged — so the choice stays open until something has
+    // actually been valued on the ledger under it.
+    const locked = activeCompany.movements.some(m => m.type === 'ISSUE' || m.type === 'WRITE_DOWN');
+    if (locked && method !== activeCompany.inventoryPolicy) {
+      throw new Error(
+        'Stock has already been valued on the ledger, so the cost formula cannot be changed. ' +
+          'Switching now would restate every issue already posted (IAS 8).'
+      );
+    }
+    setCompanies(prev => prev.map(c => (c.id === activeCompany.id ? { ...c, inventoryPolicy: method } : c)));
+    notify(`Cost formula set to ${method === 'FIFO' ? 'FIFO' : 'weighted average'}.`);
+  }
+
+  async function handleRecordMovement(input: {
+    date: string;
+    type: 'RECEIPT' | 'ISSUE';
+    reference: string;
+    quantity: number;
+    unitCost?: number;
+  }) {
+    if (user) {
+      await callInventoryApi({ action: 'record', ...input });
+      notify(
+        input.type === 'RECEIPT'
+          ? `${input.reference} received into stores.`
+          : `${input.reference} issued — the cost has left the balance sheet.`
+      );
+      return;
+    }
+    if (closed) throw new Error(closedError);
+
+    const policy = activeCompany.inventoryPolicy;
+    const candidate: StockMovementRecord = {
+      id: `mov-${Date.now()}`,
+      date: input.date,
+      type: input.type,
+      reference: input.reference,
+      quantity: input.quantity,
+      unitCost: input.type === 'RECEIPT' ? input.unitCost ?? 0 : 0,
+      cost: 0
+    };
+
+    // Valued against the whole history before anything is written, by the
+    // same function the server posts with — an issue that cannot be
+    // satisfied from stock on hand is refused here, with the shortage
+    // named, rather than posted and found later in a negative balance.
+    const valuation = computeStockCard([...activeCompany.movements, candidate], policy);
+    if (!valuation.postable) throw new Error(valuation.findings.join(' '));
+
+    const row = valuation.rows[valuation.rows.length - 1];
+    const lines = input.type === 'RECEIPT' ? buildReceiptJournal(candidate) : buildIssueJournal(row.value);
+    if (lines.length === 0) throw new Error('That movement has no value to post.');
+
+    const position = activeCompany.movements.reduce((max, m) => Math.max(max, (m.position ?? 0) + 1), 0);
+    const journalRef = `STK-${String(position + 1).padStart(4, '0')}`;
+    const saved: StockMovementRecord = {
+      ...candidate,
+      position,
+      method: input.type === 'ISSUE' ? policy : null,
+      cost: input.type === 'ISSUE' ? row.value : 0,
+      journalRef
+    };
+    const newJournal: JournalEntryRecord = {
+      id: `jrn-${Date.now()}`,
+      reference: journalRef,
+      date: input.date,
+      description:
+        input.type === 'RECEIPT'
+          ? `Stock received — ${input.reference} (${input.quantity} units @ $${(input.unitCost ?? 0).toFixed(2)})`
+          : `Stock issued — ${input.reference} (${input.quantity} units, ${policy})`,
+      sourceType: STOCK_SOURCE,
+      lines
+    };
+
+    setCompanies(prev => prev.map(c => (c.id === activeCompany.id
+      ? { ...c, movements: [...c.movements, saved], journals: [newJournal, ...c.journals] }
+      : c)));
+    notify(
+      input.type === 'RECEIPT'
+        ? `${input.reference} received into stores.`
+        : `${input.reference} issued — the cost has left the balance sheet.`
+    );
+  }
+
+  async function handleWriteDown(input: { date: string; reference: string; nrv: number }) {
+    if (user) {
+      await callInventoryApi({ action: 'write-down', ...input });
+      notify('Stock written down to net realisable value.');
+      return;
+    }
+    if (closed) throw new Error(closedError);
+    if (activeCompany.movements.length === 0) {
+      throw new Error('Record stock movements before testing net realisable value.');
+    }
+
+    const valuation = computeStockCard(activeCompany.movements, activeCompany.inventoryPolicy);
+    if (!valuation.postable) throw new Error(valuation.findings.join(' '));
+
+    // Measured against the carrying amount the card now shows, which has
+    // any earlier write-down already taken out of it — so a second test at
+    // the same NRV finds nothing left to charge rather than writing the
+    // loss down twice.
+    const amount = inventoryWriteDown(valuation.closingValue, input.nrv);
+    if (amount <= 0) {
+      throw new Error(
+        `Closing stock of $${valuation.closingValue.toFixed(2)} is at or below the net realisable value of ` +
+          `$${input.nrv.toFixed(2)}. IAS 2 measures at the lower of the two, so there is nothing to write down.`
+      );
+    }
+
+    const position = activeCompany.movements.reduce((max, m) => Math.max(max, (m.position ?? 0) + 1), 0);
+    const journalRef = `STK-${String(position + 1).padStart(4, '0')}`;
+    const saved: StockMovementRecord = {
+      id: `mov-${Date.now()}`,
+      date: input.date,
+      type: 'WRITE_DOWN',
+      reference: input.reference,
+      // No units leave the shelf — only the value does.
+      quantity: 0,
+      unitCost: 0,
+      position,
+      method: null,
+      cost: amount,
+      journalRef
+    };
+    const newJournal: JournalEntryRecord = {
+      id: `jrn-${Date.now()}`,
+      reference: journalRef,
+      date: input.date,
+      description: `Inventory written down to NRV — ${input.reference} ($${amount.toFixed(2)})`,
+      sourceType: STOCK_SOURCE,
+      lines: buildWriteDownJournal(amount)
+    };
+
+    setCompanies(prev => prev.map(c => (c.id === activeCompany.id
+      ? { ...c, movements: [...c.movements, saved], journals: [newJournal, ...c.journals] }
+      : c)));
+    notify(`Written down by $${amount.toFixed(2)} — the loss is in this period.`);
+  }
+
   async function handleRunDepreciation(assetId: string) {
     if (user) {
       const res = await fetch(`/api/companies/${activeCompany.id}/assets`, {
@@ -1019,6 +1200,7 @@ export function AppShell() {
     { id: 'bank-feed', label: 'Bank Feed Match', icon: Landmark },
     { id: 'invoices', label: 'Invoices & Bills', icon: FileText },
     { id: 'purchasing', label: 'Purchase Cycle', icon: Truck },
+    { id: 'inventory', label: 'Inventory (IAS 2)', icon: Boxes },
     { id: 'payroll', label: 'Payroll', icon: Users },
     { id: 'assets', label: 'Fixed Assets (IAS 16)', icon: HardDrive },
     { id: 'period-end', label: 'Period-End Close', icon: CalendarClock },
@@ -1209,6 +1391,16 @@ export function AppShell() {
               onDeleteEmployee={handleDeleteEmployee}
               onPostRun={handlePostRun}
               onSettle={handleSettle}
+            />
+          )}
+          {activeTab === 'inventory' && (
+            <InventoryView
+              movements={activeCompany.movements}
+              policy={activeCompany.inventoryPolicy}
+              fiscalYearEnd={activeCompany.fiscalYearEnd}
+              onSetPolicy={handleSetPolicy}
+              onRecord={handleRecordMovement}
+              onWriteDown={handleWriteDown}
             />
           )}
           {activeTab === 'assets' && (

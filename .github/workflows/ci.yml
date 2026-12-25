@@ -142,6 +142,13 @@ jobs:
       - name: Payroll browser test (payroll-e2e.mjs)
         run: node scripts/payroll-e2e.mjs
 
+      # Inventory: one history must value differently under FIFO and the
+      # weighted average without either inventing value, an issue beyond the
+      # stock on hand must not reach the ledger, and a write-down must reduce
+      # value without reducing the units on the shelf.
+      - name: Inventory browser test (inventory-e2e.mjs)
+        run: node scripts/inventory-e2e.mjs
+
       - name: Server log on failure
         if: failure()
         run: cat server.log || true

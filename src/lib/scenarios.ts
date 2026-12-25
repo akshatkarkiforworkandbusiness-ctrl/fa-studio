@@ -121,6 +121,7 @@ export const MULTI_COMPANY_SCENARIOS: ScenarioSeed[] = [
       { code: '1130', name: 'Accum. Amort - Software', category: 'Asset', subtype: 'NCA_Contra', normalSide: 'Cr', openingDr: 0, openingCr: 18000 },
       { code: '1200', name: 'Cash at Bank', category: 'Asset', subtype: 'CA', normalSide: 'Dr', openingDr: 74500, openingCr: 0 },
       { code: '1210', name: 'Trade Receivables', category: 'Asset', subtype: 'CA', normalSide: 'Dr', openingDr: 28000, openingCr: 0 },
+      { code: '1220', name: 'Inventory', category: 'Asset', subtype: 'CA', normalSide: 'Dr', openingDr: 0, openingCr: 0 },
       { code: '1230', name: 'Prepaid Cloud Credits', category: 'Asset', subtype: 'CA', normalSide: 'Dr', openingDr: 4500, openingCr: 0 },
       { code: '1290', name: 'Allowance for Doubtful Debts', category: 'Asset', subtype: 'CA_Contra', normalSide: 'Cr', openingDr: 0, openingCr: 0 },
       { code: '1900', name: 'Suspense Account', category: 'Asset', subtype: 'CA', normalSide: 'Dr', openingDr: 0, openingCr: 0 },

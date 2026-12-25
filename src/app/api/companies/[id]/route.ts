@@ -24,7 +24,8 @@ export async function GET(_req: Request, context: { params: Promise<{ id: string
       payrollRuns: {
         orderBy: { createdAt: 'desc' },
         include: { lines: { orderBy: { position: 'asc' } } }
-      }
+      },
+      movements: { orderBy: { position: 'asc' } }
     }
   });
   if (!company) return NextResponse.json({ error: 'Company not found' }, { status: 404 });

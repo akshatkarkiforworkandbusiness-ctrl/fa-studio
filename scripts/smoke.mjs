@@ -282,7 +282,91 @@ async function main() {
   const unchanged = afterEdit.payrollRuns.find(r => r.id === prun.id)?.lines?.[0];
   check('issued payslip not restated', Number(unchanged?.grossPay ?? 0), pline?.grossPay);
 
-  // 8. Exam answers must never reach the browser.
+  // 8. IAS 2: the cost formula, the stock card, and lower of cost and NRV.
+  const inv = (action, extra = {}) => post('/inventory', { action, ...extra });
+
+  // The formula is free to change while nothing has been valued under it —
+  // a receipt costs what the supplier charged whichever formula is in force.
+  const pol1 = await inv('set-policy', { method: 'AVCO' });
+  check('policy settable before an issue', pol1.status, 201);
+  const polBack = await inv('set-policy', { method: 'FIFO' });
+  check('policy switched back', polBack.status, 201);
+  check('policy stored', (await readCompany()).inventoryPolicy, 'FIFO');
+
+  const r1 = await inv('record', {
+    date: '2025-06-01', type: 'RECEIPT', reference: 'GRN-1041', quantity: 100, unitCost: 10
+  });
+  check('first receipt posts', r1.status, 201);
+  check('first receipt journal issued', r1.body?.journalRef, 'STK-0001');
+
+  const r2 = await inv('record', {
+    date: '2025-07-01', type: 'RECEIPT', reference: 'GRN-1042', quantity: 50, unitCost: 12
+  });
+  check('second receipt posts', r2.status, 201);
+
+  const afterReceipts = await readCompany();
+  check('both receipts on the card', afterReceipts.movements.length, 2);
+  const receiptJournal = afterReceipts.journals.find(j => j.reference === 'STK-0001');
+  const rjDr = (receiptJournal?.lines ?? []).reduce((s, l) => s + Number(l.debit), 0);
+  const rjCr = (receiptJournal?.lines ?? []).reduce((s, l) => s + Number(l.credit), 0);
+  check('receipt journal balances', Math.round(rjDr * 100), Math.round(rjCr * 100));
+  check('receipt debits inventory',
+    Number(receiptJournal?.lines?.find(l => l.accountCode === '1220')?.debit ?? 0), 1000);
+  check('receipt credits the supplier',
+    Number(receiptJournal?.lines?.find(l => l.accountCode === '2100')?.credit ?? 0), 1000);
+
+  const iss = await inv('record', {
+    date: '2025-08-01', type: 'ISSUE', reference: 'SO-2207', quantity: 120
+  });
+  check('issue posts', iss.status, 201);
+  check('issue journal issued', iss.body?.journalRef, 'STK-0003');
+
+  const afterIssue = await readCompany();
+  const issued = afterIssue.movements.find(m => m.reference === 'SO-2207');
+  // 100 @ $10 + 20 @ $12 — the oldest stock leaves first.
+  check('issue stores the cost it posted', Number(issued?.cost ?? 0), 1240);
+  check('issue records the formula used', issued?.method, 'FIFO');
+  const issueJournal = afterIssue.journals.find(j => j.reference === 'STK-0003');
+  const ijDr = (issueJournal?.lines ?? []).reduce((s, l) => s + Number(l.debit), 0);
+  const ijCr = (issueJournal?.lines ?? []).reduce((s, l) => s + Number(l.credit), 0);
+  check('issue journal balances', Math.round(ijDr * 100), Math.round(ijCr * 100));
+  check('issue debits cost of sales',
+    Number(issueJournal?.lines?.find(l => l.accountCode === '5000')?.debit ?? 0), 1240);
+  check('issue credits inventory',
+    Number(issueJournal?.lines?.find(l => l.accountCode === '1220')?.credit ?? 0), 1240);
+
+  // An issue beyond the stock on hand must never reach the ledger.
+  const overIssue = await inv('record', {
+    date: '2025-08-02', type: 'ISSUE', reference: 'SO-2208', quantity: 500
+  });
+  check('over-issue refused', overIssue.status, 400);
+  check('refusal names the shortage', String(overIssue.body?.error ?? '').includes('only 30'), 'true');
+  check('over-issue did not persist', (await readCompany()).movements.length, 3);
+
+  // Once stock has been valued on the ledger the formula is an accounting
+  // policy, and moving it would restate every issue already posted.
+  const locked = await inv('set-policy', { method: 'AVCO' });
+  check('policy locked after an issue', locked.status, 409);
+  check('lock explains IAS 8', String(locked.body?.error ?? '').includes('IAS 8'), 'true');
+
+  // Lower of cost and NRV: FIFO closing stock is $1,600 - $1,240 = $360.
+  const wd = await inv('write-down', { date: '2025-12-15', reference: 'NRV Dec', nrv: 300 });
+  check('write-down posts', wd.status, 201);
+  check('write-down strikes the difference', Number(wd.body?.amount ?? 0), 60);
+
+  const afterWd = await readCompany();
+  const wdMov = afterWd.movements.find(m => m.type === 'WRITE_DOWN');
+  check('write-down leaves the units alone', Number(wdMov?.quantity ?? 0), 0);
+  check('write-down takes value out', Number(wdMov?.cost ?? 0), 60);
+  check('four movements on the card', afterWd.movements.length, 4);
+
+  // The card now carries $300, so the same test has nothing left to charge.
+  const again = await inv('write-down', { date: '2025-12-16', reference: 'NRV Dec 2', nrv: 300 });
+  check('second NRV test refused', again.status, 400);
+  check('nothing left to write down',
+    String(again.body?.error ?? '').includes('nothing to write down'), 'true');
+
+  // 9. Exam answers must never reach the browser.
   const pq = await (await fetch(`${BASE}/api/exam/questions`)).json();
   const leaks = ['answer', 'expected', 'explanation', 'working'].filter(k => JSON.stringify(pq).includes(`"${k}"`));
   check('exam leak check', leaks.length ? `LEAK ${leaks}` : 'clean', 'clean');

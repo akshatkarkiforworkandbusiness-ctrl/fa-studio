@@ -40,6 +40,11 @@ model CompanyScenario {
   industry         String            // "Retail" | "SaaS" | "Manufacturing"
   currency         String            @default("USD")
   fiscalYearEnd    String            @default("2025-12-31")
+  // IAS 2 cost formula. Locked once an issue has been posted: the formula
+  // is an accounting policy, and changing it after stock has been valued
+  // would mean restating every issue already in the ledger, not re-running
+  // the card (IAS 8).
+  inventoryPolicy  String            @default("FIFO")
   description      String
   createdAt        DateTime          @default(now())
   accounts         LedgerAccount[]
@@ -50,6 +55,7 @@ model CompanyScenario {
   purchaseOrders   PurchaseOrder[]
   employees        Employee[]
   payrollRuns      PayrollRun[]
+  movements        StockMovement[]
 
   @@unique([userId, slug])
 }
@@ -241,6 +247,34 @@ model PayrollLine {
   employerSocialSecurity Decimal      @default(0)
   employerMedicare       Decimal      @default(0)
   employerCost           Decimal      @default(0)
+}
+
+// One line of the stock card. A receipt carries the unit cost that forms a
+// cost layer; an issue carries only the quantity, because what it costs is
+// not a property of the movement — it is whatever the formula in force says
+// the units leaving stock were worth.
+model StockMovement {
+  id        String          @id @default(cuid())
+  companyId String
+  company   CompanyScenario @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  // Stored as a sequence rather than sorted on read: a stock card is a
+  // running record and FIFO cannot be reconstructed from an unordered set.
+  position  Int
+  date      String
+  type      String // RECEIPT | ISSUE
+  reference String
+  quantity  Int
+  // Zero on an issue — the formula, not the movement, decides its cost.
+  unitCost  Decimal         @default(0)
+  // The formula this issue was actually valued under, so the card can show
+  // what the ledger recorded even after the company policy has moved on.
+  method    String?
+  // The cost of sales this issue posted, kept so a journal can be rebuilt
+  // from the record alone without re-running the valuation.
+  cost      Decimal         @default(0)
+  // Set when the movement's journal reaches the ledger.
+  journalRef String?
+  createdAt DateTime        @default(now())
 }
 
 model BankTransaction {
