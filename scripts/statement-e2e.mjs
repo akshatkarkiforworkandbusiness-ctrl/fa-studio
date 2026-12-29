@@ -165,7 +165,9 @@ const SCENARIO = String.raw`
   if (lRows === 3) report.steps.push('our three lines');
   else fail('expected 3 ledger lines, got ' + lRows);
 
-  const candidates = $$('[data-testid^="candidate-"]').length;
+  // The container is data-testid="candidate-list", which the prefix would
+  // also match — five rows, not six.
+  const candidates = $$('[data-testid^="candidate-"]:not([data-testid="candidate-list"])').length;
   if (candidates === 5) report.steps.push('five candidates offered');
   else fail('expected 5 candidates, got ' + candidates);
 
