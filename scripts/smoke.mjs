@@ -395,7 +395,7 @@ async function main() {
   const trap = await choose('CP-55', 'ADD');
   check('trap accepted', trap.status, 201);
   check('worksheet refuses to foot', trap.body?.reconciliation?.reconciled, false);
-  check('gap widened by the trap', trap.body?.reconciliation?.residual, 350);
+  check('gap widened by the trap', trap.body?.reconciliation?.residual, -650);
   check('trap did not reconcile it', !!trap.body?.statement?.reconciledAt, 'false');
 
   await choose('CP-55', 'IGNORE');

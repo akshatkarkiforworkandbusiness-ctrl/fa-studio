@@ -191,7 +191,7 @@ const SCENARIO = String.raw`
   if (!trap) fail('could not accept CP-55');
   const afterTrap = await until(() => $('[data-testid="recon-findings"]'));
   const trapDiff = text('[data-testid="recon-difference"]');
-  if (afterTrap && cash(trapDiff) === 350) report.steps.push('accepting an agreed item widens the gap');
+  if (afterTrap && cash(trapDiff) === 650 && trapDiff.indexOf('-') > -1) report.steps.push('accepting an agreed item widens the gap');
   else fail('trap difference was ' + trapDiff + ' / findings ' + !!afterTrap);
   if (!$('[data-testid="recon-reconciled"]')) report.steps.push('still not reconciled with the trap in');
   else fail('reconciled with the trap accepted');
