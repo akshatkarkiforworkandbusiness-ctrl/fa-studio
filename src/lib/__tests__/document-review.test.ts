@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import {
   evaluateBatch,
+  externalReferences,
   postableDocuments,
   requiredDisposition,
   type BatchInput,
@@ -207,4 +208,53 @@ test('each seeded batch is solvable and carries exactly one of each problem', ()
     assert.equal(result.findings.length, 0, `${scenario.slug} should be silent when right`);
     assert.equal(postableDocuments(result).length, 3, `${scenario.slug} posts three`);
   }
+});
+
+/**
+ * A posted document carries its own reference into the ledger as its own
+ * record. Counting that as a repeat would make every document a duplicate
+ * of itself the moment it posts — the batch would report itself wrong
+ * immediately after clearing, which is what happened before this rule
+ * existed. Only bills that actually entered the ledger count.
+ */
+test('the bills a batch created do not count against it', () => {
+  const ledger = ['SEEDED-1', 'HW-4401', 'HW-4402', 'HW-4405'];
+  const batch = [
+    { reference: 'HW-4401', journalRef: 'DOC-0001' },
+    { reference: 'HW-4402', journalRef: 'DOC-0002' },
+    { reference: 'HW-4405', journalRef: 'DOC-0005' },
+    // Rejected as a repeat of an earlier bill: it created nothing, so its
+    // reference must keep counting against it.
+    { reference: 'HW-4406', journalRef: null }
+  ];
+
+  assert.deepEqual(externalReferences(ledger, batch), ['SEEDED-1']);
+});
+
+test('a cleared batch still evaluates correctly after its bills exist', () => {
+  const choices = correctChoices;
+  assert.equal(evaluateBatch(run(choices)).cleared, true);
+
+  // The posted documents now have bills keyed with their own references.
+  const postedRefs = ['INV-4401', 'INV-4402', 'INV-4405'];
+  const batch = [
+    { reference: 'INV-4401', journalRef: 'DOC-0001' },
+    { reference: 'INV-4402', journalRef: 'DOC-0002' },
+    { reference: 'INV-4405', journalRef: 'DOC-0005' }
+  ];
+
+  // Counting them: the batch reads its own posted documents as duplicates
+  // of the bills processing them created, and doubts itself.
+  const naive = evaluateBatch({ ...run(choices), recordedReferences: postedRefs });
+  assert.equal(naive.cleared, false, 'the self-match is the bug this guards');
+  assert.equal(naive.wrong, 3);
+
+  // Excluding them: it still clears, with nothing to report.
+  const after = evaluateBatch({
+    ...run(choices),
+    recordedReferences: externalReferences(postedRefs, batch)
+  });
+  assert.equal(after.cleared, true, 'the batch must not doubt itself after posting');
+  assert.equal(after.wrong, 0);
+  assert.equal(after.findings.length, 0);
 });

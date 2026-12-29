@@ -14,7 +14,7 @@ import {
 } from '@/lib/company-rules';
 import { serialize } from '@/lib/serialize';
 import { MULTI_COMPANY_SCENARIOS } from '@/lib/scenarios';
-import { DISPOSITIONS, evaluateBatch, postableDocuments } from '@/lib/document-review';
+import { DISPOSITIONS, evaluateBatch, externalReferences, postableDocuments } from '@/lib/document-review';
 import type { BatchInput, Disposition, ReviewDocument } from '@/lib/document-review';
 
 const DecideSchema = z.object({
@@ -139,15 +139,21 @@ function toDocument(row: BatchRow): ReviewDocument {
 /**
  * References already in the purchase ledger.
  *
- * A document repeating one of these has been entered before, wherever it
- * came from — the seeded bills, the purchase cycle, or an earlier batch.
+ * Excluded are the bills this batch itself created. A document that has
+ * been processed carries its own reference into the ledger as its own
+ * record, and counting that as a repeat would make every posted document
+ * a duplicate of itself the moment it posts — so the batch would report
+ * itself wrong immediately after clearing.
  */
-async function recordedReferences(companyId: string): Promise<string[]> {
-  const rows = await prisma.invoiceOrBill.findMany({
+async function recordedReferences(companyId: string, rows: BatchRow[]): Promise<string[]> {
+  const bills = await prisma.invoiceOrBill.findMany({
     where: { companyId, type: 'BILL' },
     select: { number: true }
   });
-  return rows.map(r => r.number);
+  return externalReferences(
+    bills.map(b => b.number),
+    rows.map(r => ({ reference: r.reference, journalRef: r.journalRef }))
+  );
 }
 
 async function evaluate(company: { id: string; fiscalYearEnd: string }, rows: BatchRow[]) {
@@ -155,7 +161,7 @@ async function evaluate(company: { id: string; fiscalYearEnd: string }, rows: Ba
     documents: rows.map(toDocument),
     choices: Object.fromEntries(rows.map(r => [r.id, r.disposition as Disposition | null])),
     fiscalYearEnd: company.fiscalYearEnd,
-    recordedReferences: await recordedReferences(company.id)
+    recordedReferences: await recordedReferences(company.id, rows)
   };
   return { input, result: evaluateBatch(input) };
 }

@@ -148,6 +148,30 @@ const TRAP_TEXT: Record<TrapType, string> = {
   DUPLICATE: 'a duplicate of an entry already in the batch or the ledger'
 };
 
+/**
+ * Which ledger references count against a batch.
+ *
+ * The bills the batch itself created are excluded. A processed document
+ * carries its own reference into the ledger as its own record, and
+ * counting that as a repeat would have every posted document duplicating
+ * itself the instant it posts — the batch would report itself wrong
+ * immediately after clearing, which is exactly what happened before this
+ * rule was written down.
+ *
+ * Only bills that actually entered the ledger are excluded (those with a
+ * journal reference): a document rejected as a repeat of an earlier bill
+ * creates nothing, so its reference must keep counting against it.
+ */
+export function externalReferences(
+  ledgerReferences: string[],
+  batch: Array<{ reference: string; journalRef: string | null }>
+): string[] {
+  const self = new Set(
+    batch.filter(d => d.journalRef).map(d => d.reference.trim().toUpperCase())
+  );
+  return ledgerReferences.filter(ref => !self.has(ref.trim().toUpperCase()));
+}
+
 export function evaluateBatch(input: BatchInput): BatchResult {
   const errors: Partial<Record<TrapType, number>> = {};
   const rows: BatchRow[] = [];
