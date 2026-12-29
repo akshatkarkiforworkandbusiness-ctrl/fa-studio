@@ -87,6 +87,18 @@ Modelled on modern cloud bookkeeping workflows and the
   screen hands over. **Which list a candidate belongs on never reaches the browser** — working that
   out is the judgement being tested. A reconciliation posts nothing: it says what to fix, and the
   correction is made through the ledger like any other entry.
+- **Document review before close** — a batch of six supplier documents arrives with the problems
+  that make the job a job: one dated **after the year end** so it is next period's cost, one raised
+  above the approval threshold and **never signed off**, and one purchase **keyed twice** under two
+  invoice numbers with the same stock code, the same figure and the same day. Each is dispositioned
+  — post, defer, return, reject — and the batch is released as one. **Nothing is judged as it is
+  chosen**: per-document feedback would reduce reading a date against a year end to trying four
+  answers until one is accepted, so a wrong batch posts nothing at all, not even the five it got
+  right. The findings then say *what kind* of error slipped through — a cut-off, a missing approval,
+  a duplicate — **and never which document carries it**, because finding the date that slipped past
+  is the reading the exercise is for. A batch that clears posts its documents to the ledger as
+  matched bill-and-journal pairs, so the sub-ledger and Trade Payables move in step, and it locks
+  once processed: a decision cannot be quietly undone after the books have moved.
 - **Exam Journal Lab** — generates complex exam-style journals and period-end adjustments from a
   seeded pool, so no two questions are alike. The student works the entry against a progressive
   three-rung hint ladder, checks it for partial credit, and posts it to the live ledger — where the
@@ -134,7 +146,7 @@ Demo login: `student@fastudio.app` / `fastudio2025`.
 | Command | What it does |
 | --- | --- |
 | `npm run dev` / `build` / `start` | Next.js dev, production build, production server |
-| `npm test` | Unit tests (`node --test`) — accounting engine, period-end, IFRS/IAS, missions, controls, Journal Lab, learning loop, working papers, work inbox, source documents, purchase cycle, payroll, inventory costing, supplier reconciliation (231 tests) |
+| `npm test` | Unit tests (`node --test`) — accounting engine, period-end, IFRS/IAS, missions, controls, Journal Lab, learning loop, working papers, work inbox, source documents, purchase cycle, payroll, inventory costing, supplier reconciliation, document review (244 tests) |
 | `npm run lint` | ESLint via `next/core-web-vitals` + `next/typescript` |
 | `npm run db:push` / `db:seed` / `db:studio` | Prisma schema, seed data, database GUI |
 | `node scripts/smoke.mjs` | Live API contract test — run against a started server |
@@ -147,6 +159,7 @@ Demo login: `student@fastudio.app` / `fastudio2025`.
 | `node scripts/payroll-e2e.mjs` | Headless-Chrome test of payroll — gross, net and cost staying three different figures, cash out equaling the employer cost, a period refused when posted twice, paying the staff leaving the withholding outstanding, and remittance clearing it |
 | `node scripts/inventory-e2e.mjs` | Headless-Chrome test of the stock card — one history valued both ways with neither formula inventing value, the layers FIFO consumed shown on the issue, an over-issue refused with the shortage named, the cost formula locked once stock is valued, and a write-down reducing value without reducing units |
 | `node scripts/statement-e2e.mjs` | Headless-Chrome test of the supplier statement reconciliation — both printouts read side by side, the $300 gap stated from the lists rather than typed in, an item both sides have already agreed refused as an explanation, and the worksheet closing to nil |
+| `node scripts/review-e2e.mjs` | Headless-Chrome test of document review — six documents read against the stated rules, a batch with one wrong decision refused with the cut-off named and no document named, and the corrected batch processed and locked |
 
 ## Architecture
 
@@ -216,7 +229,7 @@ on every pull request:
 | Job | Steps |
 | --- | --- |
 | **quality** | `npm ci` → `prisma generate` → `lint` → `tsc --noEmit` → `npm test` |
-| **e2e** | `npm ci` → `prisma db push` → `next build` → start the production server → `smoke.mjs` (117 contract checks) → `reversal-test.mjs` (23 audit-trail checks) → `practice-lab-e2e.mjs` (browser test: solve, post, statements move) → `learning-loop-e2e.mjs` (browser test: queue, diagnosis, prescription) → `working-papers-e2e.mjs` (browser test: tie-outs, trial balance, lead schedule) → `inbox-e2e.mjs` (browser test: topic withheld until attempted, correct entry required to post) → `purchase-cycle-e2e.mjs` (browser test: over-billing refused, match cleared on correction, bill struck at the received value) → `payroll-e2e.mjs` (browser test: three figures kept apart, cash out equals employer cost, duplicate period refused, two-step settlement) → `inventory-e2e.mjs` (browser test: one history valued both ways, over-issue refused, formula locked after valuation, write-down without losing units) → `statement-e2e.mjs` (browser test: two lists read side by side, gap stated at -$300, an agreed item refused as an explanation, reconciliation closing to nil) |
+| **e2e** | `npm ci` → `prisma db push` → `next build` → start the production server → `smoke.mjs` (134 contract checks) → `reversal-test.mjs` (23 audit-trail checks) → `practice-lab-e2e.mjs` (browser test: solve, post, statements move) → `learning-loop-e2e.mjs` (browser test: queue, diagnosis, prescription) → `working-papers-e2e.mjs` (browser test: tie-outs, trial balance, lead schedule) → `inbox-e2e.mjs` (browser test: topic withheld until attempted, correct entry required to post) → `purchase-cycle-e2e.mjs` (browser test: over-billing refused, match cleared on correction, bill struck at the received value) → `payroll-e2e.mjs` (browser test: three figures kept apart, cash out equals employer cost, duplicate period refused, two-step settlement) → `inventory-e2e.mjs` (browser test: one history valued both ways, over-issue refused, formula locked after valuation, write-down without losing units) → `statement-e2e.mjs` (browser test: two lists read side by side, gap stated at -$300, an agreed item refused as an explanation, reconciliation closing to nil) → `review-e2e.mjs` (browser test: a batch refused while one decision is wrong, findings naming the cut-off but never the document, corrected batch processed and locked) |
 
 The e2e job runs against a `postgres:16-alpine` service container — the same
 provider as production, so these tests exercise the real `Decimal` and

@@ -57,6 +57,7 @@ model CompanyScenario {
   payrollRuns      PayrollRun[]
   movements        StockMovement[]
   statements       SupplierStatement[]
+  reviewDocuments  ReviewDocument[]
 
   @@unique([userId, slug])
 }
@@ -347,6 +348,43 @@ model SupplierReconcilingItem {
   createdAt   DateTime         @default(now())
 
   @@unique([statementId, position])
+}
+
+// A supplier document waiting to be processed before period-end close.
+//
+// The facts that decide what happens to it — the date, whether approval
+// exists, whether it repeats an earlier entry — are all on the record and
+// all sent to the client, because working them out is the exercise. What
+// is never sent is the disposition the record requires.
+model ReviewDocument {
+  id          String          @id @default(cuid())
+  companyId   String
+  company     CompanyScenario @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  // Order within the batch. Decides which of a duplicated pair is the
+  // original: the first record of a transaction is the one the business
+  // acted on, so the later entry is the double.
+  position    Int
+  reference   String
+  counterparty String
+  // ISO, so it compares against the year end as a string.
+  documentDate String
+  stockCode   String
+  amount      Decimal         @default(0)
+  // Where it would post if it is processed.
+  accountCode String
+  // Whether the document needs a sign-off, and whether it has one.
+  requiresApproval Boolean    @default(false)
+  approved         Boolean    @default(true)
+  // null | POST | DEFER | RETURN | REJECT — the student's decision.
+  disposition String?
+  decidedAt   DateTime?
+  // Set only when the whole batch is submitted and correct; until then
+  // nothing has been processed, so there is nothing to reverse.
+  postedAt    DateTime?
+  journalRef  String?
+  createdAt   DateTime        @default(now())
+
+  @@unique([companyId, position])
 }
 
 model BankTransaction {

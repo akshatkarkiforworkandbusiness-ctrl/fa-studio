@@ -5,7 +5,7 @@ import {
   LayoutDashboard, Briefcase, Landmark, FileText, HardDrive, BookOpen, BarChart3,
   GraduationCap, ClipboardCheck, LogIn, LogOut, Building2, Menu, CalendarClock,
   Receipt, Lightbulb, Link2, NotebookPen, FileCheck2, Inbox, Truck, Users, Boxes,
-  FileSpreadsheet
+  FileSpreadsheet, FileWarning
 } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
 import { AuthModal, type AuthUser } from './AuthModal';
@@ -17,6 +17,7 @@ import { PurchaseCycleView } from './PurchaseCycleView';
 import { PayrollView } from './PayrollView';
 import { InventoryView } from './InventoryView';
 import { SupplierStatementView } from './SupplierStatementView';
+import { DocumentReviewView } from './DocumentReviewView';
 import {
   STOCK_SOURCE,
   buildIssueJournal,
@@ -1199,6 +1200,7 @@ export function AppShell() {
     { id: 'internship', label: 'Internship & Close', icon: Briefcase, badge: `${completedCloseSteps}/${totalMissionSteps}` },
     { id: 'dashboard', label: 'Command Dashboard', icon: LayoutDashboard },
     { id: 'inbox', label: 'Work Inbox', icon: Inbox },
+    { id: 'review', label: 'Document Review', icon: FileWarning },
     { id: 'bank-feed', label: 'Bank Feed Match', icon: Landmark },
     { id: 'invoices', label: 'Invoices & Bills', icon: FileText },
     { id: 'purchasing', label: 'Purchase Cycle', icon: Truck },
@@ -1398,6 +1400,13 @@ export function AppShell() {
           )}
           {activeTab === 'statement' && (
             <SupplierStatementView companyId={activeCompany.id} slug={activeCompany.slug} />
+          )}
+          {activeTab === 'review' && (
+            <DocumentReviewView
+              companyId={activeCompany.id}
+              slug={activeCompany.slug}
+              fiscalYearEnd={activeCompany.fiscalYearEnd}
+            />
           )}
           {activeTab === 'inventory' && (
             <InventoryView

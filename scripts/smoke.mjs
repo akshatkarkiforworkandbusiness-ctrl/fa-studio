@@ -414,7 +414,69 @@ async function main() {
   const stJournals = (await readCompany()).journals.filter(j => String(j.description ?? '').includes('Harbourline'));
   check('reconciliation posted no journals', stJournals.length, 0);
 
-  // 10. Exam answers must never reach the browser.
+  // 10. Document review: a batch of messy supplier documents, released as
+  // one only when every decision in it is right.
+  const dr0 = await (await fetch(`${BASE}/api/companies/${cid}/document-review`, { headers: H })).json();
+  check('batch issued', dr0.documents?.length, 6);
+  check('batch starts undecided', dr0.result?.pending, 6);
+  check('batch starts unprocessed', dr0.processed, false);
+
+  // The disposition each document requires is the answer. The facts that
+  // decide it — date, approval, stock code — travel; the verdict does not.
+  const drJson = JSON.stringify(dr0);
+  const drLeaks = ['"required"', '"correct"', '"errors"'].filter(k => drJson.includes(k));
+  check('review answer leak check', drLeaks.length ? `LEAK ${drLeaks}` : 'clean', 'clean');
+
+  // A batch nothing has been decided on releases nothing.
+  const drEmpty = await post('/document-review', { action: 'submit' });
+  check('undecided batch refused', drEmpty.body?.processed, false);
+  check('undecided batch still open', drEmpty.body?.result?.pending, 6);
+
+  const drById = Object.fromEntries((dr0.documents ?? []).map(d => [d.reference, d.id]));
+  const decide = (ref, disposition) =>
+    post('/document-review', { action: 'decide', docId: drById[ref], disposition });
+
+  // Work it wrongly first: the document dated 4 January posted as though it
+  // belonged to this period, which is the whole cut-off question.
+  await decide('HW-4401', 'POST');
+  await decide('HW-4402', 'POST');
+  await decide('HW-4403', 'POST');
+  await decide('HW-4404', 'RETURN');
+  await decide('HW-4405', 'POST');
+  const drWrong = await decide('HW-4406', 'REJECT');
+  check('wrong batch not released', drWrong.body?.processed, false);
+  check('one decision wrong', drWrong.body?.result?.wrong, 1);
+
+  const drFindings = (drWrong.body?.result?.findings ?? []).join(' ');
+  check('findings name the cut-off', /dated after the year end/.test(drFindings), 'true');
+  // Named by error, never by document: finding the date is the work.
+  check('findings name no document', /HW-440|2026-01-04/.test(drFindings), 'false');
+
+  // A batch that is wrong posts nothing — not even the five it got right.
+  const drEarly = (await readCompany()).journals.filter(j => String(j.description ?? '').includes('Supplier document processed'));
+  check('wrong batch posted no journals', drEarly.length, 0);
+
+  // Correct the one that slipped, then release the batch.
+  await decide('HW-4403', 'DEFER');
+  const drDone = await post('/document-review', { action: 'submit' });
+  check('correct batch processed', drDone.body?.processed, true);
+  check('findings cleared once right', (drDone.body?.result?.findings ?? []).length, 0);
+
+  const drCompany = await readCompany();
+  const drJournals = drCompany.journals.filter(j => String(j.description ?? '').includes('Supplier document processed'));
+  check('three documents posted', drJournals.length, 3);
+  const drBills = drCompany.invoices.filter(d => d.type === 'BILL' && /^HW-440[125]$/.test(d.number));
+  check('three bills recorded', drBills.length, 3);
+  // Deferred, returned and rejected documents stay out of the books.
+  const drHeld = drCompany.invoices.filter(d => d.type === 'BILL' && /^HW-440[346]$/.test(d.number));
+  check('held documents not recorded', drHeld.length, 0);
+
+  // Once processed the batch is fixed: a decision cannot be quietly undone
+  // after the ledger has moved.
+  const drLocked = await decide('HW-4401', 'DEFER');
+  check('processed batch refuses changes', drLocked.status, 409);
+
+  // 11. Exam answers must never reach the browser.
   const pq = await (await fetch(`${BASE}/api/exam/questions`)).json();
   const leaks = ['answer', 'expected', 'explanation', 'working'].filter(k => JSON.stringify(pq).includes(`"${k}"`));
   check('exam leak check', leaks.length ? `LEAK ${leaks}` : 'clean', 'clean');

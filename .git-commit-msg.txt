@@ -1,0 +1,40 @@
+Document review: disposition a messy batch before period-end close
+
+Six supplier documents arrive carrying the problems that make the job a
+job — one dated after the year end, one raised above the approval
+threshold and never signed off, and one purchase keyed twice under two
+invoice numbers with the same stock code, the same figure and the same
+day. Each is dispositioned (post, defer, return, reject) and the batch is
+released as one.
+
+Two design properties:
+
+- Nothing is judged as it is chosen. Per-document feedback would reduce
+  reading a date against a year end to trying four answers until one is
+  accepted, so decisions are recorded and the batch is evaluated only on
+  submission. A batch that is wrong posts nothing at all — not even the
+  five it got right — because a batch that is partly in the books is
+  worse than one wholly out of them.
+- Findings name the error, never the document. "One cut-off still
+  mis-stated" says a date slipped past; finding which one is the reading
+  the exercise is for. The disposition each document requires is
+  therefore absent from the payload — the facts that decide it travel,
+  the verdict does not.
+
+A cleared batch posts its documents as matched bill-and-journal pairs
+(sourceType DOCUMENT_REVIEW), so the payables sub-ledger and Trade
+Payables move in step, then locks: a decision cannot be undone after the
+books have moved.
+
+Engine is pure (requiredDisposition, evaluateBatch, postableDocuments)
+and shared with the signed-out path, where the batch is worked against
+the same rule locally. Provisioned on demand from the scenario seed, so
+pre-existing companies get a batch and reset clears it.
+
+Tests: 13 new (12 engine + one asserting every seeded batch is solvable
+and carries exactly one of each problem) -> 244 pass / 0 fail.
+smoke.mjs 117 -> 134 checks (batch issued, answer leak check, undecided
+batch refused, wrong batch posts nothing, findings name the cut-off but
+no document, three bills and three journals on release, held documents
+absent, processed batch refuses changes).
+New scripts/review-e2e.mjs on port 9341 (13 steps), wired into CI.

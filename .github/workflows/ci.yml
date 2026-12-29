@@ -152,6 +152,12 @@ jobs:
       - name: Supplier statement browser test (statement-e2e.mjs)
         run: node scripts/statement-e2e.mjs
 
+      # A batch of messy supplier documents must be refused while any
+      # decision in it is wrong, and the findings must name the error
+      # without naming the document that carries it.
+      - name: Document review browser test (review-e2e.mjs)
+        run: node scripts/review-e2e.mjs
+
       - name: Server log on failure
         if: failure()
         run: cat server.log || true
