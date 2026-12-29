@@ -149,6 +149,9 @@ jobs:
       - name: Inventory browser test (inventory-e2e.mjs)
         run: node scripts/inventory-e2e.mjs
 
+      - name: Supplier statement browser test (statement-e2e.mjs)
+        run: node scripts/statement-e2e.mjs
+
       - name: Server log on failure
         if: failure()
         run: cat server.log || true

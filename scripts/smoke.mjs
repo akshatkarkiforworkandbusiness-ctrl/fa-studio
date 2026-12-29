@@ -366,7 +366,55 @@ async function main() {
   check('nothing left to write down',
     String(again.body?.error ?? '').includes('nothing to write down'), 'true');
 
-  // 9. Exam answers must never reach the browser.
+  // 9. Supplier statement reconciliation: two independent records of one
+  // month, a gap that has to be explained, and traps that only a student
+  // checking both lists will rule out.
+  const st0 = await (await fetch(`${BASE}/api/companies/${cid}/supplier-statement`, { headers: H })).json();
+  check('statement loads', st0.statement?.supplier, 'Harbourline Wholesale Ltd');
+  check('statement reference', st0.statement?.reference, 'STM-0001');
+  check('both lists come across', (st0.statementLines?.length ?? 0) + (st0.ledgerLines?.length ?? 0), 7);
+  check('five candidates offered', st0.candidates?.length, 5);
+  // Their printout says $10,050; our day book says $10,350.
+  check('statement balance', st0.reconciliation?.statementBalance, 10050);
+  check('ledger balance', st0.reconciliation?.ledgerBalance, 10350);
+  check('the gap to explain', st0.reconciliation?.difference, -300);
+  check('nothing reviewed yet', st0.reconciliation?.pending, 5);
+  check('not reconciled yet', st0.reconciliation?.reconciled, false);
+
+  // Which list a candidate belongs on is the judgement being tested, so it
+  // must not travel with the payload.
+  const candJson = JSON.stringify(st0.candidates ?? []);
+  const stLeaks = ['"side"', '"location"', '"kind"'].filter(k => candJson.includes(k));
+  check('candidate leak check', stLeaks.length ? `LEAK ${stLeaks}` : 'clean', 'clean');
+
+  const byRef = Object.fromEntries((st0.candidates ?? []).map(c => [c.reference, c.id]));
+  const choose = (ref, choice) =>
+    post('/supplier-statement', { action: 'choose', candidateId: byRef[ref], choice });
+
+  // Accepting the payment both sides have already agreed double-counts it.
+  const trap = await choose('CP-55', 'ADD');
+  check('trap accepted', trap.status, 201);
+  check('worksheet refuses to foot', trap.body?.reconciliation?.reconciled, false);
+  check('gap widened by the trap', trap.body?.reconciliation?.residual, 350);
+  check('trap did not reconcile it', !!trap.body?.statement?.reconciledAt, 'false');
+
+  await choose('CP-55', 'IGNORE');
+  await choose('INV-998', 'IGNORE');
+  await choose('INV-101', 'ADD');
+  await choose('CN-12', 'DEDUCT');
+  const done = await choose('INV-200', 'DEDUCT');
+  check('every candidate reviewed', done.body?.reconciliation?.pending, 0);
+  check('two traps ruled out', done.body?.reconciliation?.rejected, 2);
+  check('reconciled', done.body?.reconciliation?.reconciled, true);
+  check('footed to the penny', done.body?.reconciliation?.residual, 0);
+  check('adjusted to their figure', done.body?.reconciliation?.adjustedLedger, 10050);
+  check('conclusion recorded', !!done.body?.statement?.reconciledAt, 'true');
+  check('three adjustments made', done.body?.reconciliation?.rows?.length, 3);
+  // A reconciliation posts nothing — it says what to fix, not how.
+  const stJournals = (await readCompany()).journals.filter(j => String(j.description ?? '').includes('Harbourline'));
+  check('reconciliation posted no journals', stJournals.length, 0);
+
+  // 10. Exam answers must never reach the browser.
   const pq = await (await fetch(`${BASE}/api/exam/questions`)).json();
   const leaks = ['answer', 'expected', 'explanation', 'working'].filter(k => JSON.stringify(pq).includes(`"${k}"`));
   check('exam leak check', leaks.length ? `LEAK ${leaks}` : 'clean', 'clean');

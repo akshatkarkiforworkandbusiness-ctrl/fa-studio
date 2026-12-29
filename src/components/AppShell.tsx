@@ -4,7 +4,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   LayoutDashboard, Briefcase, Landmark, FileText, HardDrive, BookOpen, BarChart3,
   GraduationCap, ClipboardCheck, LogIn, LogOut, Building2, Menu, CalendarClock,
-  Receipt, Lightbulb, Link2, NotebookPen, FileCheck2, Inbox, Truck, Users, Boxes
+  Receipt, Lightbulb, Link2, NotebookPen, FileCheck2, Inbox, Truck, Users, Boxes,
+  FileSpreadsheet
 } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
 import { AuthModal, type AuthUser } from './AuthModal';
@@ -15,6 +16,7 @@ import { InvoicesBillsView, type CreateDocPayload, type InvoiceRecord } from './
 import { PurchaseCycleView } from './PurchaseCycleView';
 import { PayrollView } from './PayrollView';
 import { InventoryView } from './InventoryView';
+import { SupplierStatementView } from './SupplierStatementView';
 import {
   STOCK_SOURCE,
   buildIssueJournal,
@@ -1200,6 +1202,7 @@ export function AppShell() {
     { id: 'bank-feed', label: 'Bank Feed Match', icon: Landmark },
     { id: 'invoices', label: 'Invoices & Bills', icon: FileText },
     { id: 'purchasing', label: 'Purchase Cycle', icon: Truck },
+    { id: 'statement', label: 'Supplier Statement', icon: FileSpreadsheet },
     { id: 'inventory', label: 'Inventory (IAS 2)', icon: Boxes },
     { id: 'payroll', label: 'Payroll', icon: Users },
     { id: 'assets', label: 'Fixed Assets (IAS 16)', icon: HardDrive },
@@ -1392,6 +1395,9 @@ export function AppShell() {
               onPostRun={handlePostRun}
               onSettle={handleSettle}
             />
+          )}
+          {activeTab === 'statement' && (
+            <SupplierStatementView companyId={activeCompany.id} />
           )}
           {activeTab === 'inventory' && (
             <InventoryView

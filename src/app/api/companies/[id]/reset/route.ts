@@ -19,6 +19,9 @@ export async function POST(_req: Request, context: { params: Promise<{ id: strin
     prisma.invoiceOrBill.deleteMany({ where: { companyId: company.id } }),
     prisma.bankTransaction.deleteMany({ where: { companyId: company.id } }),
     prisma.fixedAsset.deleteMany({ where: { companyId: company.id } }),
+    // Rebuilt on next visit rather than re-seeded here: the statement is
+    // provisioned on demand, and clearing it is what makes a reset mean it.
+    prisma.supplierStatement.deleteMany({ where: { companyId: company.id } }),
     prisma.companyScenario.update({
       where: { id: company.id },
       data: {

@@ -42,6 +42,32 @@ export interface ScenarioSeed {
     ratePercent: number;
     accumulatedDep: number;
   }>;
+  // The supplier's month-end statement and our own day book for the same
+  // supplier, presented side by side. Two independent records of one
+  // month: the reconciliation is the work of making them agree, so both
+  // lists are seeded rather than one being derived from the other.
+  supplierStatement: {
+    supplier: string;
+    reference: string;
+    statementDate: string;
+    lines: Array<{
+      // STATEMENT = their printout, LEDGER = our day book.
+      side: 'STATEMENT' | 'LEDGER';
+      date: string;
+      reference: string;
+      debit: number;
+      credit: number;
+    }>;
+    // Offered as possible explanations of the gap. Some are genuine
+    // differences, some are already agreed by both sides, and some belong
+    // to next period — which is the judgement being tested.
+    candidates: Array<{
+      date: string;
+      reference: string;
+      description: string;
+      amount: number;
+    }>;
+  };
 }
 
 export const MULTI_COMPANY_SCENARIOS: ScenarioSeed[] = [
@@ -105,7 +131,28 @@ export const MULTI_COMPANY_SCENARIOS: ScenarioSeed[] = [
     fixedAssets: [
       { assetTag: 'FA-VEH-01', name: 'Electric Delivery Van #1', assetClass: 'Vehicles', costAccount: '1100', accumAccount: '1110', purchaseDate: '2024-01-01', cost: 40000, residualValue: 0, usefulLifeYrs: 5, method: 'STRAIGHT_LINE', ratePercent: 20, accumulatedDep: 8000 },
       { assetTag: 'FA-POS-02', name: 'Store POS & Shelving Suite', assetClass: 'Fixtures', costAccount: '1120', accumAccount: '1130', purchaseDate: '2024-01-01', cost: 25000, residualValue: 0, usefulLifeYrs: 5, method: 'REDUCING_BALANCE', ratePercent: 20, accumulatedDep: 5000 }
-    ]
+    ],
+    supplierStatement: {
+      supplier: 'Harbourline Wholesale Ltd',
+      reference: 'STM-0001',
+      statementDate: '2025-12-31',
+      lines: [
+        { side: 'STATEMENT', date: '2025-12-02', reference: 'INV-100', debit: 10000, credit: 0 },
+        { side: 'STATEMENT', date: '2025-12-12', reference: 'INV-101', debit: 600, credit: 0 },
+        { side: 'STATEMENT', date: '2025-12-18', reference: 'CN-12', debit: 0, credit: 200 },
+        { side: 'STATEMENT', date: '2025-12-20', reference: 'CP-55', debit: 0, credit: 350 },
+        { side: 'LEDGER', date: '2025-12-02', reference: 'INV-100', debit: 10000, credit: 0 },
+        { side: 'LEDGER', date: '2025-12-05', reference: 'INV-200', debit: 700, credit: 0 },
+        { side: 'LEDGER', date: '2025-12-20', reference: 'PAY-9', debit: 0, credit: 350 }
+      ],
+      candidates: [
+        { date: '2025-12-12', reference: 'INV-101', description: 'Invoice INV-101 dated 12 Dec for $600', amount: 600 },
+        { date: '2025-12-18', reference: 'CN-12', description: 'Credit note CN-12 dated 18 Dec for $200', amount: 200 },
+        { date: '2025-12-20', reference: 'CP-55', description: 'Payment of $350 made 20 Dec — supplier says it has not been credited', amount: 350 },
+        { date: '2025-12-31', reference: 'INV-998', description: 'Invoice INV-998 dated 31 Dec for $450 — supplier says it is still outstanding', amount: 450 },
+        { date: '2025-12-05', reference: 'INV-200', description: 'Invoice INV-200 dated 05 Dec for $700', amount: 700 }
+      ]
+    }
   },
   {
     slug: 'cloudpulse-saas',
@@ -165,7 +212,28 @@ export const MULTI_COMPANY_SCENARIOS: ScenarioSeed[] = [
     fixedAssets: [
       { assetTag: 'SAAS-SRV-01', name: 'GPU Compute Cluster', assetClass: 'Hardware', costAccount: '1100', accumAccount: '1110', purchaseDate: '2024-01-01', cost: 60000, residualValue: 0, usefulLifeYrs: 4, method: 'STRAIGHT_LINE', ratePercent: 25, accumulatedDep: 15000 },
       { assetTag: 'SAAS-INT-02', name: 'Core Analytics Engine v2 (IAS 38)', assetClass: 'Intangibles', costAccount: '1120', accumAccount: '1130', purchaseDate: '2024-01-01', cost: 90000, residualValue: 0, usefulLifeYrs: 5, method: 'STRAIGHT_LINE', ratePercent: 20, accumulatedDep: 18000 }
-    ]
+    ],
+    supplierStatement: {
+      supplier: 'Cloudline Hosting Inc.',
+      reference: 'STM-0002',
+      statementDate: '2025-12-31',
+      lines: [
+        { side: 'STATEMENT', date: '2025-12-01', reference: 'INV-7781', debit: 4800, credit: 0 },
+        { side: 'STATEMENT', date: '2025-12-09', reference: 'INV-7790', debit: 1250, credit: 0 },
+        { side: 'STATEMENT', date: '2025-12-15', reference: 'CM-31', debit: 0, credit: 400 },
+        { side: 'STATEMENT', date: '2025-12-22', reference: 'RCT-14', debit: 0, credit: 900 },
+        { side: 'LEDGER', date: '2025-12-01', reference: 'INV-7781', debit: 4800, credit: 0 },
+        { side: 'LEDGER', date: '2025-12-11', reference: 'INV-7802', debit: 620, credit: 0 },
+        { side: 'LEDGER', date: '2025-12-22', reference: 'PAY-44', debit: 0, credit: 900 }
+      ],
+      candidates: [
+        { date: '2025-12-09', reference: 'INV-7790', description: 'Invoice INV-7790 dated 09 Dec for $1,250', amount: 1250 },
+        { date: '2025-12-15', reference: 'CM-31', description: 'Credit memo CM-31 dated 15 Dec for $400', amount: 400 },
+        { date: '2025-12-22', reference: 'RCT-14', description: 'Receipt of $900 on 22 Dec — supplier says it is unallocated', amount: 900 },
+        { date: '2025-12-31', reference: 'INV-7815', description: 'Invoice INV-7815 dated 31 Dec for $970 — supplier says it is still outstanding', amount: 970 },
+        { date: '2025-12-11', reference: 'INV-7802', description: 'Invoice INV-7802 dated 11 Dec for $620', amount: 620 }
+      ]
+    }
   },
   {
     slug: 'atlas-manufacturing',
@@ -241,6 +309,27 @@ export const MULTI_COMPANY_SCENARIOS: ScenarioSeed[] = [
     fixedAssets: [
       { assetTag: 'MFG-CNC-01', name: '5-Axis CNC Milling Line', assetClass: 'Machinery', costAccount: '1100', accumAccount: '1110', purchaseDate: '2023-01-01', cost: 180000, residualValue: 10000, usefulLifeYrs: 10, method: 'REDUCING_BALANCE', ratePercent: 20, accumulatedDep: 64800 },
       { assetTag: 'MFG-BLD-02', name: 'Assembly Plant Building', assetClass: 'Buildings', costAccount: '1120', accumAccount: '1130', purchaseDate: '2021-01-01', cost: 220000, residualValue: 20000, usefulLifeYrs: 40, method: 'STRAIGHT_LINE', ratePercent: 2.5, accumulatedDep: 20000 }
-    ]
+    ],
+    supplierStatement: {
+      supplier: 'Northfield Steel Co',
+      reference: 'STM-0003',
+      statementDate: '2025-12-31',
+      lines: [
+        { side: 'STATEMENT', date: '2025-12-03', reference: 'NS-4402', debit: 15200, credit: 0 },
+        { side: 'STATEMENT', date: '2025-12-14', reference: 'NS-4418', debit: 2300, credit: 0 },
+        { side: 'STATEMENT', date: '2025-12-19', reference: 'CN-88', debit: 0, credit: 1150 },
+        { side: 'STATEMENT', date: '2025-12-27', reference: 'BACS-9', debit: 0, credit: 5000 },
+        { side: 'LEDGER', date: '2025-12-03', reference: 'NS-4402', debit: 15200, credit: 0 },
+        { side: 'LEDGER', date: '2025-12-08', reference: 'GRN-2210', debit: 1800, credit: 0 },
+        { side: 'LEDGER', date: '2025-12-27', reference: 'PAY-118', debit: 0, credit: 5000 }
+      ],
+      candidates: [
+        { date: '2025-12-14', reference: 'NS-4418', description: 'Invoice NS-4418 dated 14 Dec for $2,300', amount: 2300 },
+        { date: '2025-12-19', reference: 'CN-88', description: 'Credit note CN-88 dated 19 Dec for $1,150', amount: 1150 },
+        { date: '2025-12-27', reference: 'BACS-9', description: 'BACS payment of $5,000 on 27 Dec — supplier says it is unmatched', amount: 5000 },
+        { date: '2025-12-31', reference: 'NS-4431', description: 'Invoice NS-4431 dated 31 Dec for $1,450 — supplier says it is still outstanding', amount: 1450 },
+        { date: '2025-12-08', reference: 'GRN-2210', description: 'Goods received note GRN-2210 dated 08 Dec for $1,800', amount: 1800 }
+      ]
+    }
   }
 ];

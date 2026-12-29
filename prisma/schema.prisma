@@ -56,6 +56,7 @@ model CompanyScenario {
   employees        Employee[]
   payrollRuns      PayrollRun[]
   movements        StockMovement[]
+  statements       SupplierStatement[]
 
   @@unique([userId, slug])
 }
@@ -275,6 +276,77 @@ model StockMovement {
   // Set when the movement's journal reaches the ledger.
   journalRef String?
   createdAt DateTime        @default(now())
+}
+
+// A supplier's monthly statement, reconciled against our own day book.
+//
+// Both lists are held rather than one being derived from the other: the
+// point of the exercise is that they are two independent records of the
+// same month, and the reconciliation is the work of making them agree.
+// Balances are computed from the lines, never stored — a total that could
+// drift away from its own lines would stop being evidence.
+model SupplierStatement {
+  id            String          @id @default(cuid())
+  companyId     String
+  company       CompanyScenario @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  supplier      String
+  // STM-0001 — one statement per supplier per month, the way they arrive.
+  reference     String
+  statementDate String
+  // Set only when every candidate has been reviewed and the worksheet
+  // foots to the penny. Journals are never deleted; a reconciliation that
+  // was later found to be wrong is corrected by re-doing it, and this
+  // timestamp records when the original conclusion was reached.
+  reconciledAt  DateTime?
+  createdAt     DateTime        @default(now())
+  lines         SupplierStatementLine[]
+  candidates    SupplierReconcilingItem[]
+
+  @@unique([companyId, reference])
+}
+
+// One line on either list. `side` is which record it came from — the
+// supplier's printout or ours — and is the whole basis of the exercise:
+// an item on one side and not the other is a difference, an item on both
+// is already agreed, and an item on neither does not exist this period.
+model SupplierStatementLine {
+  id          String           @id @default(cuid())
+  statementId String
+  statement   SupplierStatement @relation(fields: [statementId], references: [id], onDelete: Cascade)
+  // STATEMENT | LEDGER
+  side        String
+  // Position within its own side, so each list keeps the order it arrived in.
+  position    Int
+  date        String
+  reference   String
+  // What is owed: a debit increases it, a credit reduces it, on either side.
+  debit       Decimal          @default(0)
+  credit      Decimal          @default(0)
+  createdAt   DateTime         @default(now())
+
+  @@unique([statementId, side, position])
+}
+
+// An item offered as a possible explanation of the gap. Whether it is a
+// genuine difference is deliberately not stored as a flag the client can
+// read: the student works that out by finding the reference on both lists,
+// and the arithmetic is the marker for having got it wrong.
+model SupplierReconcilingItem {
+  id          String           @id @default(cuid())
+  statementId String
+  statement   SupplierStatement @relation(fields: [statementId], references: [id], onDelete: Cascade)
+  position    Int
+  date        String
+  reference   String
+  // Plain narrative. Does not say which list the item belongs on — that
+  // is the judgement being tested.
+  description String
+  amount      Decimal          @default(0)
+  // null | IGNORE | ADD | DEDUCT — set by the student as they review.
+  choice      String?
+  createdAt   DateTime         @default(now())
+
+  @@unique([statementId, position])
 }
 
 model BankTransaction {

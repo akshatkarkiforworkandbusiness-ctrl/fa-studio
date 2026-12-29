@@ -75,6 +75,18 @@ Modelled on modern cloud bookkeeping workflows and the
   write-down takes value off the shelf without taking units off it, and because the card carries
   the loss forward, a second test at the same NRV finds nothing left to charge rather than writing
   the same loss down twice.
+- **Supplier statement reconciliation** — the external confirmation that sits on the other side of
+  Trade Payables. The supplier's printout and your own day book for the same month are held as two
+  independent records, because a total derived from the other would make the exercise vanish: their
+  statement says you owe **$10,050**, your books say **$10,350**, and the $300 has to be explained
+  item by item. Five candidates are put forward as explanations and only three survive checking
+  both lists — a payment both sides have already credited, under two different references, is not a
+  difference at all, and an invoice belonging to next period is on neither list. The worksheet moves
+  your balance towards theirs and must foot to the penny; accepting an item that is already agreed
+  *widens* the gap instead of closing it, so the arithmetic is the marker rather than a verdict the
+  screen hands over. **Which list a candidate belongs on never reaches the browser** — working that
+  out is the judgement being tested. A reconciliation posts nothing: it says what to fix, and the
+  correction is made through the ledger like any other entry.
 - **Exam Journal Lab** — generates complex exam-style journals and period-end adjustments from a
   seeded pool, so no two questions are alike. The student works the entry against a progressive
   three-rung hint ladder, checks it for partial credit, and posts it to the live ledger — where the
@@ -122,7 +134,7 @@ Demo login: `student@fastudio.app` / `fastudio2025`.
 | Command | What it does |
 | --- | --- |
 | `npm run dev` / `build` / `start` | Next.js dev, production build, production server |
-| `npm test` | Unit tests (`node --test`) — accounting engine, period-end, IFRS/IAS, missions, controls, Journal Lab, learning loop, working papers, work inbox, source documents, purchase cycle, payroll, inventory costing |
+| `npm test` | Unit tests (`node --test`) — accounting engine, period-end, IFRS/IAS, missions, controls, Journal Lab, learning loop, working papers, work inbox, source documents, purchase cycle, payroll, inventory costing, supplier reconciliation (230 tests) |
 | `npm run lint` | ESLint via `next/core-web-vitals` + `next/typescript` |
 | `npm run db:push` / `db:seed` / `db:studio` | Prisma schema, seed data, database GUI |
 | `node scripts/smoke.mjs` | Live API contract test — run against a started server |
@@ -134,6 +146,7 @@ Demo login: `student@fastudio.app` / `fastudio2025`.
 | `node scripts/purchase-cycle-e2e.mjs` | Headless-Chrome test of the purchase cycle — a short delivery, an over-billed invoice refused and the line named, the block lifting once it is corrected, and the posted bill carrying what arrived rather than what was ordered |
 | `node scripts/payroll-e2e.mjs` | Headless-Chrome test of payroll — gross, net and cost staying three different figures, cash out equaling the employer cost, a period refused when posted twice, paying the staff leaving the withholding outstanding, and remittance clearing it |
 | `node scripts/inventory-e2e.mjs` | Headless-Chrome test of the stock card — one history valued both ways with neither formula inventing value, the layers FIFO consumed shown on the issue, an over-issue refused with the shortage named, the cost formula locked once stock is valued, and a write-down reducing value without reducing units |
+| `node scripts/statement-e2e.mjs` | Headless-Chrome test of the supplier statement reconciliation — both printouts read side by side, the $300 gap stated from the lists rather than typed in, an item both sides have already agreed refused as an explanation, and the worksheet closing to nil |
 
 ## Architecture
 
@@ -203,7 +216,7 @@ on every pull request:
 | Job | Steps |
 | --- | --- |
 | **quality** | `npm ci` → `prisma generate` → `lint` → `tsc --noEmit` → `npm test` |
-| **e2e** | `npm ci` → `prisma db push` → `next build` → start the production server → `smoke.mjs` (99 contract checks) → `reversal-test.mjs` (23 audit-trail checks) → `practice-lab-e2e.mjs` (browser test: solve, post, statements move) → `learning-loop-e2e.mjs` (browser test: queue, diagnosis, prescription) → `working-papers-e2e.mjs` (browser test: tie-outs, trial balance, lead schedule) → `inbox-e2e.mjs` (browser test: topic withheld until attempted, correct entry required to post) → `purchase-cycle-e2e.mjs` (browser test: over-billing refused, match cleared on correction, bill struck at the received value) → `payroll-e2e.mjs` (browser test: three figures kept apart, cash out equals employer cost, duplicate period refused, two-step settlement) → `inventory-e2e.mjs` (browser test: one history valued both ways, over-issue refused, formula locked after valuation, write-down without losing units) |
+| **e2e** | `npm ci` → `prisma db push` → `next build` → start the production server → `smoke.mjs` (117 contract checks) → `reversal-test.mjs` (23 audit-trail checks) → `practice-lab-e2e.mjs` (browser test: solve, post, statements move) → `learning-loop-e2e.mjs` (browser test: queue, diagnosis, prescription) → `working-papers-e2e.mjs` (browser test: tie-outs, trial balance, lead schedule) → `inbox-e2e.mjs` (browser test: topic withheld until attempted, correct entry required to post) → `purchase-cycle-e2e.mjs` (browser test: over-billing refused, match cleared on correction, bill struck at the received value) → `payroll-e2e.mjs` (browser test: three figures kept apart, cash out equals employer cost, duplicate period refused, two-step settlement) → `inventory-e2e.mjs` (browser test: one history valued both ways, over-issue refused, formula locked after valuation, write-down without losing units) → `statement-e2e.mjs` (browser test: two lists read side by side, gap stated at -$300, an agreed item refused as an explanation, reconciliation closing to nil) |
 
 The e2e job runs against a `postgres:16-alpine` service container — the same
 provider as production, so these tests exercise the real `Decimal` and
