@@ -1397,7 +1397,7 @@ export function AppShell() {
             />
           )}
           {activeTab === 'statement' && (
-            <SupplierStatementView companyId={activeCompany.id} />
+            <SupplierStatementView companyId={activeCompany.id} slug={activeCompany.slug} />
           )}
           {activeTab === 'inventory' && (
             <InventoryView

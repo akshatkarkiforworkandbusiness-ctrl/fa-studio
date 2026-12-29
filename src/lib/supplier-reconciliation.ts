@@ -254,3 +254,95 @@ export const CHOICE_LABELS: Record<ItemChoice, string> = {
   ADD: 'Add to our balance',
   DEDUCT: 'Deduct from our balance'
 };
+
+/** The shape a scenario seeds, so the guest workspace can build the same two lists. */
+export interface StatementSeed {
+  supplier: string;
+  reference: string;
+  statementDate: string;
+  lines: Array<{
+    side: 'STATEMENT' | 'LEDGER';
+    date: string;
+    reference: string;
+    debit: number;
+    credit: number;
+  }>;
+  candidates: Array<{
+    date: string;
+    reference: string;
+    description: string;
+    amount: number;
+  }>;
+}
+
+/**
+ * Build the two lists from a scenario, with nothing reviewed yet.
+ *
+ * The signed-out workspace has no company to read from, so it works the
+ * same statement straight off the template — which is possible only
+ * because both lists are seeded data rather than derived from a ledger
+ * that does not exist yet. Choices live in the caller's state, so a guest
+ * session reaches the same worksheet a signed-in one does, it simply has
+ * nowhere to record it.
+ */
+export function buildFromSeed(seed: StatementSeed, companyId: string) {
+  const counters: Record<string, number> = { STATEMENT: 0, LEDGER: 0 };
+  const statementLines: StatementLine[] = [];
+  const ledgerLines: LedgerLine[] = [];
+
+  for (const l of seed.lines) {
+    const line: StatementLine = {
+      id: `${l.side}-${counters[l.side]++}`,
+      date: l.date,
+      reference: l.reference,
+      debit: Number(l.debit ?? 0),
+      credit: Number(l.credit ?? 0)
+    };
+    (l.side === 'STATEMENT' ? statementLines : ledgerLines).push(line);
+  }
+
+  const candidates: ReconcilingCandidate[] = seed.candidates.map((c, i) => ({
+    id: `c${i}`,
+    date: c.date,
+    reference: c.reference,
+    description: c.description,
+    amount: Number(c.amount ?? 0)
+  }));
+
+  return {
+    statement: {
+      id: companyId,
+      supplier: seed.supplier,
+      reference: seed.reference,
+      statementDate: seed.statementDate,
+      reconciledAt: null as Date | string | null
+    },
+    statementLines,
+    ledgerLines,
+    candidates
+  };
+}
+
+/**
+ * Recompute the worksheet from the current choices.
+ *
+ * The same function the server runs, so a signed-out student is marked
+ * against the arithmetic a signed-in one is — a guest session that
+ * reconciled differently would mean two marking schemes for one rule.
+ */
+export function withReconciliation<T extends { statementLines: StatementLine[]; ledgerLines: LedgerLine[]; candidates: Array<ReconcilingCandidate & { choice?: ItemChoice | null }> }>(
+  state: T
+): T & { reconciliation: Reconciliation } {
+  const choices: Record<string, ItemChoice | null> = {};
+  for (const c of state.candidates) choices[c.id] = c.choice ?? null;
+
+  return {
+    ...state,
+    reconciliation: computeReconciliation({
+      statementLines: state.statementLines,
+      ledgerLines: state.ledgerLines,
+      candidates: state.candidates,
+      choices
+    })
+  };
+}

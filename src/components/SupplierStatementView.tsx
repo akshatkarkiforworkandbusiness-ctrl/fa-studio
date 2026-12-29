@@ -9,6 +9,8 @@ import type {
   Reconciliation,
   StatementLine
 } from '@/lib/supplier-reconciliation';
+import { buildFromSeed, withReconciliation } from '@/lib/supplier-reconciliation';
+import { MULTI_COMPANY_SCENARIOS } from '@/lib/scenarios';
 
 interface StatementHeader {
   id: string;
@@ -33,6 +35,8 @@ interface StatementState {
 
 interface SupplierStatementViewProps {
   companyId: string;
+  /** Needed to find the template when there is no session to read from. */
+  slug: string;
 }
 
 const money = (n: number) =>
@@ -48,23 +52,43 @@ const money = (n: number) =>
  * posts — a reconciliation explains the gap, and the corrections it
  * identifies are made through the ledger like any other entry.
  */
-export function SupplierStatementView({ companyId }: SupplierStatementViewProps) {
+export function SupplierStatementView({ companyId, slug }: SupplierStatementViewProps) {
   const [state, setState] = useState<StatementState | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  // Signed out: the statement is worked straight off the scenario template
+  // and the choices are held here, because there is no session to record
+  // them against. The arithmetic is identical either way.
+  const [guest, setGuest] = useState(false);
 
   const load = useCallback(async () => {
     setError('');
     try {
       const res = await fetch(`/api/companies/${companyId}/supplier-statement`, { cache: 'no-store' });
+      if (res.status === 401 || res.status === 403) {
+        const seed = MULTI_COMPANY_SCENARIOS.find(s => s.slug === slug)?.supplierStatement;
+        if (!seed) {
+          setError('Sign in to work a supplier statement.');
+          return;
+        }
+        const base = buildFromSeed(seed, companyId);
+        setState(
+          withReconciliation({
+            ...base,
+            candidates: base.candidates.map(c => ({ ...c, choice: null }))
+          }) as StatementState
+        );
+        setGuest(true);
+        return;
+      }
       const body = await res.json();
       if (!res.ok) throw new Error(body.error || 'Unable to load the supplier statement.');
       setState(body as StatementState);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load the supplier statement.');
     }
-  }, [companyId]);
+  }, [companyId, slug]);
 
   useEffect(() => {
     void load();
@@ -76,6 +100,20 @@ export function SupplierStatementView({ companyId }: SupplierStatementViewProps)
     setError('');
     setNotice('');
     try {
+      if (guest) {
+        setState(prev =>
+          prev
+            ? (withReconciliation({
+                ...prev,
+                candidates: prev.candidates.map(c =>
+                  c.id === candidate.id ? { ...c, choice } : c
+                )
+              }) as StatementState)
+            : prev
+        );
+        setNotice('Decision recorded.');
+        return;
+      }
       const res = await fetch(`/api/companies/${companyId}/supplier-statement`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

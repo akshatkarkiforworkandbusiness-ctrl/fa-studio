@@ -134,7 +134,7 @@ Demo login: `student@fastudio.app` / `fastudio2025`.
 | Command | What it does |
 | --- | --- |
 | `npm run dev` / `build` / `start` | Next.js dev, production build, production server |
-| `npm test` | Unit tests (`node --test`) — accounting engine, period-end, IFRS/IAS, missions, controls, Journal Lab, learning loop, working papers, work inbox, source documents, purchase cycle, payroll, inventory costing, supplier reconciliation (230 tests) |
+| `npm test` | Unit tests (`node --test`) — accounting engine, period-end, IFRS/IAS, missions, controls, Journal Lab, learning loop, working papers, work inbox, source documents, purchase cycle, payroll, inventory costing, supplier reconciliation (231 tests) |
 | `npm run lint` | ESLint via `next/core-web-vitals` + `next/typescript` |
 | `npm run db:push` / `db:seed` / `db:studio` | Prisma schema, seed data, database GUI |
 | `node scripts/smoke.mjs` | Live API contract test — run against a started server |

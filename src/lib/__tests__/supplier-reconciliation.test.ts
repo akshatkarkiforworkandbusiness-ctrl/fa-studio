@@ -6,6 +6,8 @@ import {
   itemEffect,
   appearsOn,
   locateCandidate,
+  buildFromSeed,
+  withReconciliation,
   type ReconcilingCandidate,
   type LedgerLine,
   type StatementLine,
@@ -243,6 +245,39 @@ test('each seeded statement reconciles under the choices it was designed for', (
       assert.notEqual(withTrap.residual, 0, `${scenario.slug} trap ${trapIndex} must not foot`);
     }
   }
+});
+
+/**
+ * The signed-out workspace works the same statement off the template, so
+ * the two paths have to produce one worksheet — otherwise a guest session
+ * and a signed-in one would be marked against different arithmetic.
+ */
+test('the guest build from a seed reconciles exactly as the stored statement does', () => {
+  const seed = MULTI_COMPANY_SCENARIOS[0].supplierStatement;
+
+  const guest = withReconciliation({
+    ...buildFromSeed(seed, 'guest-company'),
+    candidates: buildFromSeed(seed, 'guest-company').candidates.map(c => ({ ...c, choice: null as ItemChoice | null }))
+  });
+
+  assert.equal(guest.statement.supplier, seed.supplier);
+  assert.equal(guest.statementLines.length, 4);
+  assert.equal(guest.ledgerLines.length, 3);
+  assert.equal(guest.candidates.length, 5);
+  assert.equal(guest.reconciliation.pending, 5);
+  assert.equal(guest.reconciliation.statementBalance, 10050);
+  assert.equal(guest.reconciliation.ledgerBalance, 10350);
+
+  // The same choices a signed-in student would make, on the same numbers.
+  const design: ItemChoice[] = ['ADD', 'DEDUCT', 'IGNORE', 'IGNORE', 'DEDUCT'];
+  const worked = withReconciliation({
+    ...guest,
+    candidates: guest.candidates.map((c, i) => ({ ...c, choice: design[i] }))
+  });
+
+  assert.equal(worked.reconciliation.reconciled, true);
+  assert.equal(worked.reconciliation.residual, 0);
+  assert.equal(worked.reconciliation.adjustedLedger, 10050);
 });
 
 test('the three scenarios come from one seed shape', () => {
