@@ -547,6 +547,34 @@ async function main() {
     check('the line ends reconciled', afterRace.bankTransactions.find(t => t.id === openLine.id)?.status, 'RECONCILED');
   }
 
+  // 13. A journal cannot claim a workflow it did not come from. The source
+  // type is what the mission evaluator reads, so a client that could set it
+  // at will could mark a depreciation task complete by typing an entry and
+  // calling it one.
+  const beforeForge = await readCompany();
+  const depBefore = beforeForge.journals.filter(j => j.sourceType === 'DEPRECIATION').length;
+  const forged = await post('/journals', {
+    reference: 'FORGED-DEP', date: '2025-12-31', description: 'Not really depreciation',
+    sourceType: 'DEPRECIATION',
+    lines: [{ accountCode: '5000', debit: 10, credit: 0 }, { accountCode: '1220', debit: 0, credit: 10 }]
+  });
+  check('a forged source type is refused', forged.status, 400);
+  const afterForge = await readCompany();
+  check(
+    'the refused claim posted nothing',
+    afterForge.journals.filter(j => j.sourceType === 'DEPRECIATION').length,
+    depBefore
+  );
+
+  // The claims that are legitimate still post: the binding is on the
+  // reference the domain view chooses, not on the type alone.
+  const bound = await post('/journals', {
+    reference: 'REV-ATOMIC-P1', date: '2025-12-31', description: 'IFRS 15 revenue recognised',
+    sourceType: 'REVENUE',
+    lines: [{ accountCode: '1210', debit: 100, credit: 0 }, { accountCode: '4000', debit: 0, credit: 100 }]
+  });
+  check('a bound source type still posts', bound.status, 201);
+
   // 8. Logging out invalidates the session cookie.
   await fetch(`${BASE}/api/auth/logout`, { method: 'POST', headers: H });
   const after = await fetch(`${BASE}/api/companies`, { headers: H });

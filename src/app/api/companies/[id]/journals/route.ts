@@ -26,6 +26,30 @@ const JournalSchema = z.object({
   })).min(2)
 });
 
+// A journal is labelled by the workflow that created it: an invoice by the
+// invoice route, a settlement by the bank feed, tangible depreciation by the
+// asset register. None of those labels can be set from here — this route is
+// where a person types an entry.
+//
+// What a client MAY claim is this narrow set, and each claim is bound to the
+// reference the domain view that produces it chooses. Without that binding
+// the field is only a claim: an ordinary journal labelled DEPRECIATION or
+// INVOICE would satisfy a mission that requires a real depreciation or
+// invoice workflow, and mission progress is the certificate.
+const CLIENT_SOURCE_TYPES: Record<string, RegExp | null> = {
+  // A typed entry carries no provenance to check.
+  MANUAL: null,
+  // RevenueContractView releases a slice as `REV-<contract>-P<period>`.
+  REVENUE: /^REV-/,
+  // The three IntangibleAssetsView postings, by the reference it hardcodes.
+  CAPITALISATION: /^IAS38-CAP$/,
+  EXPENSE: /^IAS38-EXP$/,
+  // Amortisation of an intangible is posted from the register as IAS38-AMORT.
+  // Tangible depreciation never comes through here at all: the asset route
+  // posts it, with the reference that route strikes.
+  DEPRECIATION: /^IAS38-AMORT$/
+};
+
 export async function POST(req: Request, context: { params: Promise<{ id: string }> }) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -38,6 +62,19 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
     const body = await req.json();
     const parsed = JournalSchema.safeParse(body);
     if (!parsed.success) throw new RuleError(400, 'Invalid journal payload.');
+
+    // The claim has to match the reference the workflow that produces it
+    // strikes. A DEPRECIATION entry that does not say IAS38-AMORT is not
+    // amortisation — it is a label, and labels are what complete missions.
+    const claimed = parsed.data.sourceType;
+    const bound = CLIENT_SOURCE_TYPES[claimed];
+    if (bound === undefined || (bound !== null && !bound.test(parsed.data.reference))) {
+      throw new RuleError(
+        400,
+        `A journal posted here cannot claim source type ${claimed}. ` +
+          'System entries are posted by the workflow that created them.'
+      );
+    }
 
     // A closed year accepts no further postings — otherwise the closing entry
     // would be undone by whatever was posted after it.
