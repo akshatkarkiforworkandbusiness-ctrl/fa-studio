@@ -60,8 +60,20 @@ async function main() {
   const baseline = {
     invoices: fresh.invoices.length,
     bankTransactions: fresh.bankTransactions.length,
-    fixedAssets: fresh.fixedAssets.length
+    fixedAssets: fresh.fixedAssets.length,
+    movements: fresh.movements.length
   };
+
+  // The opening stock has to be on the card, because the opening debit is
+  // in account 1220 — the two records either start in agreement or every
+  // later receipt moves one of them alone. Measured before any activity,
+  // which is the only moment the two can be compared cleanly.
+  const invAccount = fresh.accounts.find(a => a.code === '1220');
+  const cardOpening = fresh.movements.reduce(
+    (sum, m) => sum + (m.type === 'RECEIPT' ? Number(m.quantity) * Number(m.unitCost) : 0),
+    0
+  );
+  check('opening stock on the card ties to account 1220', cardOpening, Number(invAccount?.openingDr ?? 0));
 
   // 1. Journals must reject account codes that are not on the chart.
   const ghost = await post('/journals', { reference: 'G', date: '2025-12-31', description: 'x',
@@ -308,7 +320,9 @@ async function main() {
     date: '2025-06-01', type: 'RECEIPT', reference: 'GRN-1041', quantity: 100, unitCost: 10
   });
   check('first receipt posts', r1.status, 201);
-  check('first receipt journal issued', r1.body?.journalRef, 'STK-0001');
+  // The opening layer holds position 0 and posts no journal, so the first
+  // receipt is the second position on the card.
+  check('first receipt journal issued', r1.body?.journalRef, 'STK-0002');
 
   const r2 = await inv('record', {
     date: '2025-07-01', type: 'RECEIPT', reference: 'GRN-1042', quantity: 50, unitCost: 12
@@ -316,8 +330,8 @@ async function main() {
   check('second receipt posts', r2.status, 201);
 
   const afterReceipts = await readCompany();
-  check('both receipts on the card', afterReceipts.movements.length, 2);
-  const receiptJournal = afterReceipts.journals.find(j => j.reference === 'STK-0001');
+  check('opening layer and both receipts on the card', afterReceipts.movements.length, 3);
+  const receiptJournal = afterReceipts.journals.find(j => j.reference === 'STK-0002');
   const rjDr = (receiptJournal?.lines ?? []).reduce((s, l) => s + Number(l.debit), 0);
   const rjCr = (receiptJournal?.lines ?? []).reduce((s, l) => s + Number(l.credit), 0);
   check('receipt journal balances', Math.round(rjDr * 100), Math.round(rjCr * 100));
@@ -330,29 +344,29 @@ async function main() {
     date: '2025-08-01', type: 'ISSUE', reference: 'SO-2207', quantity: 120
   });
   check('issue posts', iss.status, 201);
-  check('issue journal issued', iss.body?.journalRef, 'STK-0003');
+  check('issue journal issued', iss.body?.journalRef, 'STK-0004');
 
   const afterIssue = await readCompany();
   const issued = afterIssue.movements.find(m => m.reference === 'SO-2207');
-  // 100 @ $10 + 20 @ $12 — the oldest stock leaves first.
-  check('issue stores the cost it posted', Number(issued?.cost ?? 0), 1240);
+  // 120 @ $10 — the opening layer is the oldest stock, so it leaves first.
+  check('issue stores the cost it posted', Number(issued?.cost ?? 0), 1200);
   check('issue records the formula used', issued?.method, 'FIFO');
-  const issueJournal = afterIssue.journals.find(j => j.reference === 'STK-0003');
+  const issueJournal = afterIssue.journals.find(j => j.reference === 'STK-0004');
   const ijDr = (issueJournal?.lines ?? []).reduce((s, l) => s + Number(l.debit), 0);
   const ijCr = (issueJournal?.lines ?? []).reduce((s, l) => s + Number(l.credit), 0);
   check('issue journal balances', Math.round(ijDr * 100), Math.round(ijCr * 100));
   check('issue debits cost of sales',
-    Number(issueJournal?.lines?.find(l => l.accountCode === '5000')?.debit ?? 0), 1240);
+    Number(issueJournal?.lines?.find(l => l.accountCode === '5000')?.debit ?? 0), 1200);
   check('issue credits inventory',
-    Number(issueJournal?.lines?.find(l => l.accountCode === '1220')?.credit ?? 0), 1240);
+    Number(issueJournal?.lines?.find(l => l.accountCode === '1220')?.credit ?? 0), 1200);
 
   // An issue beyond the stock on hand must never reach the ledger.
   const overIssue = await inv('record', {
-    date: '2025-08-02', type: 'ISSUE', reference: 'SO-2208', quantity: 500
+    date: '2025-08-02', type: 'ISSUE', reference: 'SO-2208', quantity: 5000
   });
   check('over-issue refused', overIssue.status, 400);
-  check('refusal names the shortage', String(overIssue.body?.error ?? '').includes('only 30'), 'true');
-  check('over-issue did not persist', (await readCompany()).movements.length, 3);
+  check('refusal names the shortage', String(overIssue.body?.error ?? '').includes('only 1450'), 'true');
+  check('over-issue did not persist', (await readCompany()).movements.length, 4);
 
   // Once stock has been valued on the ledger the formula is an accounting
   // policy, and moving it would restate every issue already posted.
@@ -360,16 +374,16 @@ async function main() {
   check('policy locked after an issue', locked.status, 409);
   check('lock explains IAS 8', String(locked.body?.error ?? '').includes('IAS 8'), 'true');
 
-  // Lower of cost and NRV: FIFO closing stock is $1,600 - $1,240 = $360.
+  // Lower of cost and NRV: FIFO closing stock is $15,800 - $1,200 = $14,600.
   const wd = await inv('write-down', { date: '2025-12-15', reference: 'NRV Dec', nrv: 300 });
   check('write-down posts', wd.status, 201);
-  check('write-down strikes the difference', Number(wd.body?.amount ?? 0), 60);
+  check('write-down strikes the difference', Number(wd.body?.amount ?? 0), 14300);
 
   const afterWd = await readCompany();
   const wdMov = afterWd.movements.find(m => m.type === 'WRITE_DOWN');
   check('write-down leaves the units alone', Number(wdMov?.quantity ?? 0), 0);
   check('write-down takes value out', Number(wdMov?.cost ?? 0), 60);
-  check('four movements on the card', afterWd.movements.length, 4);
+  check('five movements on the card', afterWd.movements.length, 5);
 
   // The card now carries $300, so the same test has nothing left to charge.
   const again = await inv('write-down', { date: '2025-12-16', reference: 'NRV Dec 2', nrv: 300 });
@@ -599,7 +613,10 @@ async function main() {
   check('reset clears purchase orders', clean.purchaseOrders.length, 0);
   check('reset clears employees', clean.employees.length, 0);
   check('reset clears payroll runs', clean.payrollRuns.length, 0);
-  check('reset clears the stock card', clean.movements.length, 0);
+  // Back to the opening layers and no further: the learner's movements are
+  // gone, and the opening stock that account 1220 still carries is on the
+  // card again rather than left in the ledger with nothing to value it.
+  check('reset restores the opening stock card', clean.movements.length, baseline.movements);
   check('reset restores the seeded invoices', clean.invoices.length, baseline.invoices);
   check('reset restores the seeded bank lines', clean.bankTransactions.length, baseline.bankTransactions);
   check('reset restores the seeded assets', clean.fixedAssets.length, baseline.fixedAssets);
@@ -615,7 +632,7 @@ async function main() {
   await fetch(`${BASE}/api/companies/${cid}/reset`, { method: 'POST', headers: H });
   const clean2 = await readCompany();
   check('a second reset is stable', clean2.invoices.length, baseline.invoices);
-  check('a second reset keeps the card empty', clean2.movements.length, 0);
+  check('a second reset restores the opening card', clean2.movements.length, baseline.movements);
 
   // 8. Logging out invalidates the session cookie.
   await fetch(`${BASE}/api/auth/logout`, { method: 'POST', headers: H });

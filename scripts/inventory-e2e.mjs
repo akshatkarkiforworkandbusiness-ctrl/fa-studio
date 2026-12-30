@@ -169,6 +169,15 @@ const SCENARIO = String.raw`
   const cardText = () => ($('[data-testid="stock-card"]')?.textContent ?? '').replace(/\s+/g, ' ');
 
   // --- open the stock card ------------------------------------------------
+  // CloudPulse holds no stock: account 1220 opens at nil there, so its
+  // card starts empty and the FIFO/AVCO mechanics below can be asserted
+  // exactly. Meridian and Atlas open with layers behind their inventory
+  // control account — that tie-out is asserted in inventory-costing.test.ts
+  // and in smoke.mjs rather than here, where it would only muddy figures
+  // whose whole job is to show the two formulas part company.
+  setVal(document.getElementById('company-switcher'), 'guest-2');
+  await sleep(300);
+
   const nav = await tap(() => buttons().find(b => b.textContent.includes('Inventory (IAS 2)')));
   if (!nav) { fail('Inventory nav item not found'); return report; }
 

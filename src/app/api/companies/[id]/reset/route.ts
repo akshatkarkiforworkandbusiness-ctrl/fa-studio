@@ -45,7 +45,12 @@ export async function POST(_req: Request, context: { params: Promise<{ id: strin
         inventoryPolicy: 'FIFO',
         invoices: { create: seed.invoices },
         bankTransactions: { create: seed.bankTransactions },
-        fixedAssets: { create: seed.fixedAssets }
+        fixedAssets: { create: seed.fixedAssets },
+        // The opening stock goes back with them: the account 1220 opening
+        // debit survives a reset, so a card that came back empty would
+        // restart the company $14,200 (or $64,000) out of step with its
+        // own ledger.
+        movements: { create: seed.movements }
       }
     })
   ]);

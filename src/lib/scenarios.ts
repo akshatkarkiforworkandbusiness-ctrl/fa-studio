@@ -42,6 +42,20 @@ export interface ScenarioSeed {
     ratePercent: number;
     accumulatedDep: number;
   }>;
+  // The opening stock: the layers standing behind the opening debit in the
+  // inventory control account. Without them the balance sheet reports
+  // $14,200 (Meridian) or $64,000 (Atlas) of stock while the card starts
+  // empty — FIFO and AVCO can neither value nor issue what the ledger says
+  // is on the shelf, and every later receipt widens the gap, because the
+  // GL carries the opening figure and the card never does.
+  movements: Array<{
+    position: number;
+    date: string;
+    type: 'RECEIPT';
+    reference: string;
+    quantity: number;
+    unitCost: number;
+  }>;
   // A batch of supplier documents to process before close, carrying the
   // problems that make the job a job: one from next period, one with no
   // sign-off, and one purchase keyed twice under two invoice numbers.
@@ -147,6 +161,12 @@ export const MULTI_COMPANY_SCENARIOS: ScenarioSeed[] = [
       { assetTag: 'FA-VEH-01', name: 'Electric Delivery Van #1', assetClass: 'Vehicles', costAccount: '1100', accumAccount: '1110', purchaseDate: '2024-01-01', cost: 40000, residualValue: 0, usefulLifeYrs: 5, method: 'STRAIGHT_LINE', ratePercent: 20, accumulatedDep: 8000 },
       { assetTag: 'FA-POS-02', name: 'Store POS & Shelving Suite', assetClass: 'Fixtures', costAccount: '1120', accumAccount: '1130', purchaseDate: '2024-01-01', cost: 25000, residualValue: 0, usefulLifeYrs: 5, method: 'REDUCING_BALANCE', ratePercent: 20, accumulatedDep: 5000 }
     ],
+    // 1,420 units at $10.00 — the $14,200 opening debit in account 1220,
+    // carried onto the card so the subledger and the control account start
+    // in agreement instead of $14,200 apart.
+    movements: [
+      { position: 0, date: '2025-01-01', type: 'RECEIPT', reference: 'OPENING', quantity: 1420, unitCost: 10 }
+    ],
     reviewDocuments: [
       { reference: 'HW-4401', counterparty: 'Harbourline Wholesale Ltd', documentDate: '2025-12-03', stockCode: 'SKU-118', amount: 1200, accountCode: '5000' },
       { reference: 'HW-4402', counterparty: 'Harbourline Wholesale Ltd', documentDate: '2025-12-11', stockCode: 'SKU-204', amount: 640, accountCode: '5000' },
@@ -239,6 +259,9 @@ export const MULTI_COMPANY_SCENARIOS: ScenarioSeed[] = [
       { assetTag: 'SAAS-SRV-01', name: 'GPU Compute Cluster', assetClass: 'Hardware', costAccount: '1100', accumAccount: '1110', purchaseDate: '2024-01-01', cost: 60000, residualValue: 0, usefulLifeYrs: 4, method: 'STRAIGHT_LINE', ratePercent: 25, accumulatedDep: 15000 },
       { assetTag: 'SAAS-INT-02', name: 'Core Analytics Engine v2 (IAS 38)', assetClass: 'Intangibles', costAccount: '1120', accumAccount: '1130', purchaseDate: '2024-01-01', cost: 90000, residualValue: 0, usefulLifeYrs: 5, method: 'STRAIGHT_LINE', ratePercent: 20, accumulatedDep: 18000 }
     ],
+    // A subscription business holds no stock: account 1220 opens at nil,
+    // so the card does too. Here the empty state is the honest answer.
+    movements: [],
     reviewDocuments: [
       { reference: 'CH-7781', counterparty: 'Cloudline Hosting Inc.', documentDate: '2025-12-01', stockCode: 'SRV-COMPUTE', amount: 4800, accountCode: '5000' },
       { reference: 'CH-7790', counterparty: 'Cloudline Hosting Inc.', documentDate: '2025-12-09', stockCode: 'SRV-STORAGE', amount: 1250, accountCode: '5000' },
@@ -346,6 +369,12 @@ export const MULTI_COMPANY_SCENARIOS: ScenarioSeed[] = [
     fixedAssets: [
       { assetTag: 'MFG-CNC-01', name: '5-Axis CNC Milling Line', assetClass: 'Machinery', costAccount: '1100', accumAccount: '1110', purchaseDate: '2023-01-01', cost: 180000, residualValue: 10000, usefulLifeYrs: 10, method: 'REDUCING_BALANCE', ratePercent: 20, accumulatedDep: 64800 },
       { assetTag: 'MFG-BLD-02', name: 'Assembly Plant Building', assetClass: 'Buildings', costAccount: '1120', accumAccount: '1130', purchaseDate: '2021-01-01', cost: 220000, residualValue: 20000, usefulLifeYrs: 40, method: 'STRAIGHT_LINE', ratePercent: 2.5, accumulatedDep: 20000 }
+    ],
+    // 3,200 units at $20.00 — the $64,000 opening debit in account 1220
+    // (raw materials and WIP), valued from the first day rather than
+    // sitting in the ledger where no formula can reach it.
+    movements: [
+      { position: 0, date: '2025-01-01', type: 'RECEIPT', reference: 'OPENING', quantity: 3200, unitCost: 20 }
     ],
     reviewDocuments: [
       { reference: 'NS-4402', counterparty: 'Northfield Steel Co', documentDate: '2025-12-03', stockCode: 'STL-PLATE-6', amount: 15200, accountCode: '1220' },

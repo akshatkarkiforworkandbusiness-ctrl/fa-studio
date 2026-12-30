@@ -60,7 +60,10 @@ export async function POST(req: Request) {
             accounts: { create: s.accounts },
             invoices: { create: s.invoices },
             bankTransactions: { create: s.bankTransactions },
-            fixedAssets: { create: s.fixedAssets }
+            fixedAssets: { create: s.fixedAssets },
+            // The opening stock, so the card and account 1220 start in
+            // agreement instead of the card starting empty.
+            movements: { create: s.movements }
           }
         });
       }

@@ -67,7 +67,10 @@ test('the guest reset clears the same collections as the server', () => {
     'purchaseOrders: []',
     'employees: []',
     'payrollRuns: []',
-    'movements: []',
+    // The opening layers come back with the reset: clearing them would
+    // leave the guest card behind the guest ledger's opening debit, which
+    // is the very mismatch this whole finding is about.
+    'seed.movements.map',
     "inventoryPolicy: 'FIFO'"
   ]) {
     assert.ok(body.includes(field), `guest reset does not restore ${field}`);

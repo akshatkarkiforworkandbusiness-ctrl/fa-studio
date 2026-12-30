@@ -112,6 +112,12 @@ function buildGuestWorkspaces(): CompanyWorkspace[] {
     invoices: s.invoices.map((inv, i) => ({ ...inv, id: `inv-${idx}-${i}` })),
     bankTransactions: s.bankTransactions.map((tx, i) => ({ ...tx, id: `btx-${idx}-${i}` })),
     fixedAssets: s.fixedAssets.map((fa, i) => ({ ...fa, id: `fa-${idx}-${i}`, lastDepYear: null })),
+    // The opening stock layers: the guest balance sheet says $14,200 of
+    // stock, so the card has to say it too, and no issue can take value
+    // out of what the ledger already holds. A receipt does not lock the
+    // cost formula — only an issue or a write-down does — so the first
+    // choice the student makes is still theirs to make.
+    movements: s.movements.map((m, i) => ({ ...m, id: `mov-${idx}-${i}` })),
     // No scenario seeds an order. Purchasing is something the user does,
     // not something a company is shown already having done — and starting
     // empty means the first order they raise is theirs to follow through.
@@ -121,10 +127,6 @@ function buildGuestWorkspaces(): CompanyWorkspace[] {
     // entered would hide the step where the rates are chosen.
     employees: [],
     payrollRuns: [],
-    // The stock card starts empty for the same reason purchasing and payroll
-    // do: a card that already had movements on it would hide the step where
-    // the cost formula is chosen and the first layer is laid down.
-    movements: [],
     inventoryPolicy: 'FIFO',
     fiscalYearEnd: s.fiscalYearEnd
   }));
@@ -1157,19 +1159,23 @@ export function AppShell() {
       invoices: seed.invoices.map((inv, i) => ({ ...inv, id: `inv-reset-${Date.now()}-${i}` })),
       bankTransactions: seed.bankTransactions.map((tx, i) => ({ ...tx, id: `btx-reset-${Date.now()}-${i}` })),
       fixedAssets: seed.fixedAssets.map((fa, i) => ({ ...fa, id: `fa-reset-${Date.now()}-${i}`, lastDepYear: null })),
-      // Purchasing, payroll, staff and the stock card are things the student
-      // does, not things a company is shown already having done — a fresh
-      // workspace starts without them, so a reset has to put them back to
-      // empty. Keeping them was worse than not resetting: their journals had
-      // just been cleared, so every order and run pointed at an entry that
-      // no longer existed.
+      // Purchasing, payroll and staff are things the student does, not
+      // things a company is shown already having done — a fresh workspace
+      // starts without them, so a reset has to put them back to empty.
+      // Keeping them was worse than not resetting: their journals had just
+      // been cleared, so every order and run pointed at an entry that no
+      // longer existed.
       purchaseOrders: [],
       employees: [],
       payrollRuns: [],
-      movements: [],
-      // An issue locks the cost formula (IAS 8); with no movements left to
-      // value there is nothing left to protect, so it returns to the
-      // scenario default too.
+      // The stock card goes back to its opening layers rather than to
+      // empty: the account 1220 opening debit survives a reset, so a card
+      // with nothing on it would restart the company out of step with its
+      // own ledger. The learner's own movements are cleared with the rest.
+      movements: seed.movements.map((m, i) => ({ ...m, id: `mov-reset-${Date.now()}-${i}` })),
+      // An issue locks the cost formula (IAS 8); a reset clears every issue
+      // and write-down, so nothing has been valued under a policy yet and
+      // it returns to the scenario default too.
       inventoryPolicy: 'FIFO'
     } : c));
     setReviewedStatementsByCompany(prev => ({ ...prev, [activeCompany.id]: false }));

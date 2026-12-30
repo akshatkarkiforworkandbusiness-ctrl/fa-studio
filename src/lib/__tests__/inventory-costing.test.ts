@@ -351,3 +351,72 @@ test('a write-down scales what the remaining layers carry, not what they cost', 
   assert.equal(issue.consumed[0].unitCost, 8, 'reported at the carrying cost');
   assert.equal(issue.value, 400);
 });
+
+/** The scenario's opening layers in the shape the card reads them. */
+const openingLayers = (scenario: (typeof MULTI_COMPANY_SCENARIOS)[number]): StockMovement[] =>
+  scenario.movements.map((m, i) => ({
+    id: `seed-${i}`,
+    date: m.date,
+    type: m.type,
+    reference: m.reference,
+    quantity: m.quantity,
+    unitCost: m.unitCost
+  }));
+
+/**
+ * F-06: the opening stock has to be on the card, because the opening debit
+ * is in account 1220. The balance sheet and the stock card are two records
+ * of the same goods — when only one of them starts with them, every later
+ * receipt moves that one alone and the gap never closes, and neither side
+ * can value or issue what the other does not know about.
+ */
+test('the opening stock card ties to the inventory control account', () => {
+  for (const scenario of MULTI_COMPANY_SCENARIOS) {
+    const control = scenario.accounts.find(a => a.code === '1220')?.openingDr ?? 0;
+    const card = computeStockCard(openingLayers(scenario), 'FIFO');
+
+    assert.equal(card.closingValue, control, `${scenario.slug}: card ${card.closingValue}, account 1220 ${control}`);
+    assert.equal(card.postable, true, `${scenario.slug}: the seeded card should be clean`);
+    // CloudPulse holds no stock, and an empty card is the honest answer
+    // there — nil against nil, rather than the check quietly skipped.
+    assert.equal(
+      card.closingQuantity > 0,
+      control > 0,
+      `${scenario.slug}: units and value disagree`
+    );
+  }
+});
+
+/**
+ * The opening layers are real stock, not a display figure: a receipt goes
+ * on top of them, an issue is priced out of them, and a write-down takes
+ * value off them while leaving the units on the shelf.
+ */
+test('the opening stock can be received against, issued and written down', () => {
+  const scenario = MULTI_COMPANY_SCENARIOS.find(s => s.movements.length > 0);
+  assert.ok(scenario, 'at least one scenario should open with stock');
+
+  const opening = openingLayers(scenario);
+  const control = scenario.accounts.find(a => a.code === '1220')?.openingDr ?? 0;
+  const openingCost = opening[0].unitCost ?? 0;
+
+  // A receipt on top of the opening layers: card and control account move
+  // together, by the value of what arrived.
+  const received = computeStockCard([...opening, rcv('grn-9', 10, 10)], 'FIFO');
+  assert.equal(received.closingValue, r2(control + 100));
+  assert.equal(received.closingQuantity, opening[0].quantity + 10);
+
+  // An issue priced out of the opening layer — the stock the ledger said
+  // was on the shelf is the stock that leaves it.
+  const issued = computeStockCard([...opening, iss('so-1', 100)], 'FIFO');
+  assert.equal(issued.costOfSales, r2(100 * openingCost));
+  assert.equal(issued.closingValue, r2(control - r2(100 * openingCost)));
+  assert.ok(issued.closingValue > 0, 'issuing from opening stock must not drive the card below zero');
+
+  // Written down below its carrying amount: value leaves the card, the
+  // units stay exactly where they were.
+  const written = computeStockCard([...opening, iss('so-1', 100), wd(500)], 'FIFO');
+  assert.equal(written.closingValue, r2(issued.closingValue - 500));
+  assert.equal(written.closingQuantity, opening[0].quantity - 100);
+  assert.equal(written.writeDownTotal, 500);
+});
