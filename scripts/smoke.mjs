@@ -507,6 +507,46 @@ async function main() {
   check('review queue saw the attempt', rq.queue?.attemptsConsidered, 1);
   check('review queue partitions what was answered', (rq.queue?.total ?? 0) + (rq.queue?.mastered ?? 0), 1);
 
+  // 12. Posting is atomic: a document never exists without its journal,
+  // and a bank line settles exactly once.
+  //
+  // The duplicate number is the fault injection. The journal write is the
+  // one that rejects, so if the document were not inside the same
+  // transaction it would already be committed — and the register would
+  // hold a receivable that the trial balance had never seen.
+  const atomicPayload = {
+    type: 'INVOICE', number: 'ATOMIC-1', counterparty: 'Atomic Trading Ltd',
+    issueDate: '2025-12-15', dueDate: '2026-01-14',
+    netAmount: 100, taxRate: 0, accountCode: '4000'
+  };
+  check('first post of a number succeeds', (await post('/invoices', atomicPayload)).status, 201);
+  check('duplicate number is refused', (await post('/invoices', atomicPayload)).status, 409);
+
+  const atomic = await readCompany();
+  check('duplicate left no orphan document', atomic.invoices.filter(d => d.number === 'ATOMIC-1').length, 1);
+  check('duplicate left no second journal', atomic.journals.filter(j => j.reference === 'ATOMIC-1').length, 1);
+
+  // Two matches on the same line, at the same moment. The claim only
+  // succeeds while the line is still unmatched, so one request wins, one
+  // is refused, and exactly one settlement entry exists — decided by the
+  // database rather than by the read both of them made first.
+  const openLine = atomic.bankTransactions.find(t => t.status === 'UNMATCHED');
+  check('an unmatched bank line to race for', !!openLine, 'true');
+  if (openLine) {
+    const feedBefore = atomic.journals.filter(j => j.sourceType === 'BANK_FEED').length;
+    const raceBody = {
+      bankTxId: openLine.id,
+      mode: 'CREATE_TX',
+      accountCode: openLine.amount > 0 ? '4000' : '5000'
+    };
+    const [win, lose] = await Promise.all([post('/bank-feed', raceBody), post('/bank-feed', raceBody)]);
+    check('exactly one match wins the race', [win.status, lose.status].sort().join(','), '200,409');
+    const afterRace = await readCompany();
+    const feedAfter = afterRace.journals.filter(j => j.sourceType === 'BANK_FEED').length;
+    check('the race produced exactly one settlement', feedAfter - feedBefore, 1);
+    check('the line ends reconciled', afterRace.bankTransactions.find(t => t.id === openLine.id)?.status, 'RECONCILED');
+  }
+
   // 8. Logging out invalidates the session cookie.
   await fetch(`${BASE}/api/auth/logout`, { method: 'POST', headers: H });
   const after = await fetch(`${BASE}/api/companies`, { headers: H });

@@ -95,7 +95,15 @@ model JournalEntry {
   reversedBy  String?
   reversalOf  String?
   createdAt   DateTime        @default(now())
+  // A document or a bank line settles exactly once, and "once" has to be a
+  // database fact rather than a read-then-write check that two concurrent
+  // requests can both pass. The flows that post against an external record
+  // stamp its key here; everything else leaves it null, and Postgres
+  // treats nulls as distinct, so unkeyed entries never collide with each
+  // other.
+  idempotencyKey String?
   lines       JournalLine[]
+  @@unique([companyId, idempotencyKey])
 }
 
 model JournalLine {

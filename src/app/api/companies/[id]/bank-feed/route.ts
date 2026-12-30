@@ -51,6 +51,9 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
     const absAmt = Math.abs(txAmount);
     const isInflow = txAmount > 0;
     let counterAccount = parsed.data.accountCode || (isInflow ? ACCT.DEFAULT_INCOME : ACCT.BANK_CHARGES);
+    // Carried into the transaction below: the document, the settlement
+    // entry and the bank line move together or not at all.
+    let matchedDoc: { id: string } | null = null;
 
     if (parsed.data.mode === 'MATCH_DOC') {
       if (!parsed.data.docId) throw new RuleError(400, 'Matching requires a document id.');
@@ -82,7 +85,7 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
       }
 
       counterAccount = doc.type === 'INVOICE' ? ACCT.RECEIVABLES : ACCT.PAYABLES;
-      await prisma.invoiceOrBill.update({ where: { id: doc.id }, data: { status: 'PAID' } });
+      matchedDoc = doc;
     } else {
       // Direct coding: the chosen account must belong to this company.
       assertAccountCodes([counterAccount], available);
@@ -95,24 +98,52 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
       ? [{ accountCode: ACCT.CASH, debit: absAmt, credit: 0 }, { accountCode: counterAccount, debit: 0, credit: absAmt }]
       : [{ accountCode: counterAccount, debit: absAmt, credit: 0 }, { accountCode: ACCT.CASH, debit: 0, credit: absAmt }];
 
-    const journal = await prisma.journalEntry.create({
-      data: {
-        companyId: company.id,
-        reference: tx.reference,
-        date: tx.date,
-        description: `Bank Feed Reconciled: ${tx.description}`,
-        sourceType: 'BANK_FEED',
-        lines: { create: lines }
-      },
-      include: { lines: true }
-    });
+    // Three writes, one event. Marking the document settled, posting the
+    // settlement and moving the bank line used to be independent, so a
+    // failure between them left a PAID invoice with no entry behind it, or
+    // a journal with the line still showing as open — and two concurrent
+    // matches could both pass the "not yet reconciled" read and settle the
+    // same line twice.
+    //
+    // The claim is the conditional updateMany: it only succeeds on a line
+    // that is still UNMATCHED, so the losing request's count comes back
+    // zero and it stops before writing anything. The database settles the
+    // race, not the read that happened before it.
+    return prisma.$transaction(async db => {
+      const claimed = await db.bankTransaction.updateMany({
+        where: { id: tx.id, status: 'UNMATCHED' },
+        data: {
+          status: 'RECONCILED',
+          matchedDocId: parsed.data.docId || null,
+          matchedAccount: counterAccount
+        }
+      });
+      if (claimed.count === 0) throw new RuleError(409, 'This bank line is already reconciled.');
 
-    const updatedTx = await prisma.bankTransaction.update({
-      where: { id: tx.id },
-      data: { status: 'RECONCILED', matchedDocId: parsed.data.docId || null, matchedAccount: counterAccount }
-    });
+      if (matchedDoc) {
+        const settled = await db.invoiceOrBill.updateMany({
+          where: { id: matchedDoc.id, status: { not: 'PAID' } },
+          data: { status: 'PAID' }
+        });
+        if (settled.count === 0) throw new RuleError(409, 'This document has already been settled.');
+      }
 
-    return { bankTransaction: updatedTx, journal };
+      const journal = await db.journalEntry.create({
+        data: {
+          companyId: company.id,
+          reference: tx.reference,
+          date: tx.date,
+          description: `Bank Feed Reconciled: ${tx.description}`,
+          sourceType: 'BANK_FEED',
+          idempotencyKey: `bank:${tx.id}`,
+          lines: { create: lines }
+        },
+        include: { lines: true }
+      });
+
+      const bankTransaction = await db.bankTransaction.findUniqueOrThrow({ where: { id: tx.id } });
+      return { bankTransaction, journal };
+    });
   });
 
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });

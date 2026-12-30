@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
+import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
 import { ACCT } from '@/lib/account-codes';
@@ -81,24 +82,6 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
     // post one total to the ledger and another to the document register.
     const amounts = documentAmounts(netAmount, taxRate);
 
-    const doc = await prisma.invoiceOrBill.create({
-      data: {
-        companyId: company.id,
-        type,
-        number,
-        counterparty,
-        issueDate,
-        dueDate,
-        netAmount: amounts.netAmount,
-        taxRate,
-        taxAmount: amounts.taxAmount,
-        totalAmount: amounts.totalAmount,
-        accountCode,
-        status: 'OPEN',
-        againstNumber: againstNumber ?? null
-      }
-    });
-
     // Auto-post double-entry journal to General Ledger.
     //
     // Output tax on a sales invoice is a liability owed to the taxing
@@ -111,21 +94,60 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
     // and its note cancel to nil.
     const lines = buildDocumentJournal(type, amounts, accountCode);
 
-    const journal = await prisma.journalEntry.create({
-      data: {
-        companyId: company.id,
-        reference: number,
-        date: issueDate,
-        description:
-          `${documentLabel(type)} — ${counterparty}` +
-          (againstNumber ? ` (against ${againstNumber})` : ''),
-        sourceType: type,
-        lines: { create: lines }
-      },
-      include: { lines: true }
-    });
+    // The document and its journal are one event, not two writes that hope
+    // to both succeed. Persisting the register first meant a failure on
+    // the journal left a receivable the student could chase but that the
+    // trial balance had never seen — a subledger with no control account
+    // behind it. One transaction makes the pair all-or-nothing, and the
+    // idempotency key makes "this number is already posted" a constraint
+    // the database enforces instead of a duplicate check two requests can
+    // both pass on the way in.
+    return prisma.$transaction(async db => {
+      const doc = await db.invoiceOrBill.create({
+        data: {
+          companyId: company.id,
+          type,
+          number,
+          counterparty,
+          issueDate,
+          dueDate,
+          netAmount: amounts.netAmount,
+          taxRate,
+          taxAmount: amounts.taxAmount,
+          totalAmount: amounts.totalAmount,
+          accountCode,
+          status: 'OPEN',
+          againstNumber: againstNumber ?? null
+        }
+      });
 
-    return { invoice: doc, journal };
+      try {
+        const journal = await db.journalEntry.create({
+          data: {
+            companyId: company.id,
+            reference: number,
+            date: issueDate,
+            description:
+              `${documentLabel(type)} — ${counterparty}` +
+              (againstNumber ? ` (against ${againstNumber})` : ''),
+            sourceType: type,
+            idempotencyKey: `invoice:${type}:${number}`,
+            lines: { create: lines }
+          },
+          include: { lines: true }
+        });
+        return { invoice: doc, journal };
+      } catch (err) {
+        // A duplicate number fails on the journal, which is the second
+        // write — so without this being a transaction the document would
+        // already be committed and the register would hold an orphan.
+        // Throwing rolls the whole thing back, including that document.
+        if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+          throw new RuleError(409, `${number} has already been posted to this company's ledger.`);
+        }
+        throw err;
+      }
+    });
   });
 
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
