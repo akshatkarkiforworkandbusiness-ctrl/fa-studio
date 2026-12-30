@@ -205,6 +205,14 @@ export function computeStockCard(movements: StockMovement[], method: CostingMeth
       writeDownTotal = r2(writeDownTotal + amount);
       // No quantity changes: the goods are still on the shelf, they are
       // simply no longer worth what the shelf says they cost.
+      //
+      // The value change does have to land somewhere the next issue will
+      // see it. AVCO's pool is the value of the stock actually held, so
+      // the impairment leaves it and every later issue is costed at the
+      // reduced average rather than at the price paid. FIFO keeps its
+      // layers at the prices paid — that is what makes "100 @ $10 + 20 @
+      // $12" an explanation — and scales them at issue time instead.
+      if (method === 'AVCO') avgValue = Math.max(0, r2(avgValue - amount));
       rows.push({
         movement,
         runningQuantity: receivedQuantity - issuedQuantity,
@@ -235,16 +243,35 @@ export function computeStockCard(movements: StockMovement[], method: CostingMeth
     const consumed: Array<{ quantity: number; unitCost: number }> = [];
 
     if (method === 'FIFO') {
+      // The layers keep the prices paid, because FIFO's whole explanation
+      // is "100 @ $10 + 20 @ $12" and a write-down does not change the
+      // order anything arrived in. What a write-down changes is what those
+      // layers now carry, and that is the ratio of value still held to
+      // value originally held.
+      //
+      // Taking the ratio from the running flows rather than from a stored
+      // figure is what keeps the card exact: the pool absorbs each issue's
+      // rounding the way AVCO's average does, so issuing the last unit
+      // costs the last of the carrying value and the balance ends at nil
+      // instead of a cent below it.
+      const originalHeld = layers.reduce((sum, layer) => sum + layer.quantity * layer.unitCost, 0);
+      const carried = r2(receivedValue - costOfSales - writeDownTotal);
+      const ratio = originalHeld > 0 ? carried / originalHeld : 0;
+
       let remaining = issued;
+      let originalCost = 0;
       while (remaining > 0 && layers.length > 0) {
         const layer = layers[0];
         const take = Math.min(remaining, layer.quantity);
-        cost = r2(cost + take * layer.unitCost);
-        consumed.push({ quantity: take, unitCost: layer.unitCost });
+        originalCost = r2(originalCost + take * layer.unitCost);
+        consumed.push({ quantity: take, unitCost: layer.unitCost * ratio });
         layer.quantity -= take;
         remaining -= take;
         if (layer.quantity <= 0) layers.shift();
       }
+      // Scaled once, at the end, so a multi-layer issue rounds once
+      // rather than once per layer.
+      cost = r2(originalCost * ratio);
     } else {
       const average = avgQuantity > 0 ? avgValue / avgQuantity : 0;
       cost = r2(issued * average);
@@ -335,7 +362,11 @@ export function buildIssueJournal(cost: number): StockJournalLine[] {
  * we thought.
  */
 export function inventoryWriteDown(closingValue: number, nrv: number): number {
-  if (!(closingValue > 0) || !(nrv > 0)) return 0;
+  // An NRV of zero is a measurement, not the absence of one: stock that
+  // cannot be sold for anything is written down to nothing, and that full
+  // impairment is the whole of the entry. Only a negative NRV is refused,
+  // since it would ask for a write-down larger than the carrying amount.
+  if (!(closingValue > 0) || !(nrv >= 0)) return 0;
   return r2(Math.max(0, closingValue - nrv));
 }
 

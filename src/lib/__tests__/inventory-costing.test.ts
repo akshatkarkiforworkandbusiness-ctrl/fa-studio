@@ -32,6 +32,16 @@ const iss = (id: string, quantity: number, date = '2025-12-10'): StockMovement =
   quantity
 });
 
+/** An NRV write-down: value leaves the card, units stay on the shelf. */
+const wd = (cost: number, date = '2025-12-05'): StockMovement => ({
+  id: `w-${date}-${cost}`,
+  date,
+  type: 'WRITE_DOWN',
+  reference: 'NRV',
+  quantity: 0,
+  cost
+});
+
 /**
  * The textbook comparison: 100 units at $10, then 50 at $12, then 120 out.
  * FIFO hands out the $10 stock first and costs $1,240; the weighted average
@@ -255,4 +265,89 @@ test('both methods are produced from one history, not two inputs', () => {
   assert.equal(both.FIFO.receivedQuantity, both.AVCO.receivedQuantity);
   assert.equal(both.FIFO.issuedQuantity, both.AVCO.issuedQuantity);
   assert.notEqual(both.FIFO.costOfSales, both.AVCO.costOfSales);
+});
+
+// --- audit F-01 / F-02: a write-down has to survive to the next issue ---
+
+test('INV-02: an NRV of zero writes the holding down to nothing', () => {
+  // A measurement of zero, not a missing one. Stock that cannot be sold at
+  // all is impaired by its whole carrying amount, and the route has to be
+  // able to charge it.
+  assert.equal(inventoryWriteDown(1000, 0), 1000);
+  assert.equal(inventoryWriteDown(1000, -1), 0, 'a negative NRV is refused');
+
+  for (const method of ['FIFO', 'AVCO'] as const) {
+    const card = computeStockCard([rcv('r1', 100, 10), wd(inventoryWriteDown(1000, 0))], method);
+    assert.equal(card.writeDownTotal, 1000, `${method} charges the full impairment`);
+    assert.equal(card.closingQuantity, 100, `${method} keeps the units`);
+    assert.equal(card.closingValue, 0, `${method} carries them at nothing`);
+    assert.equal(card.postable, true, method);
+  }
+});
+
+test('INV-01: an issue after a write-down leaves at the reduced carrying cost', () => {
+  // 100 units at $10 written down to an NRV of $8 a unit: $200 of value
+  // goes, 100 units stay, and the next 50 issued are costed at $8 rather
+  // than at the $10 on the invoice.
+  const impairment = inventoryWriteDown(1000, 800);
+  assert.equal(impairment, 200);
+
+  for (const method of ['FIFO', 'AVCO'] as const) {
+    const card = computeStockCard([rcv('r1', 100, 10), wd(impairment), iss('i1', 50)], method);
+    assert.equal(card.costOfSales, 400, `${method} charges $8 a unit, not $10`);
+    assert.equal(card.closingQuantity, 50, method);
+    assert.equal(card.closingValue, 400, `${method} leaves 50 units at $8 each`);
+    assert.equal(card.postable, true, method);
+  }
+});
+
+test('issuing everything after a write-down ends at nil rather than below it', () => {
+  // Before the write-down reached the valuation, a full issue after a
+  // full write-off reported negative closing inventory: the write-down
+  // had been charged twice, once through the layers and once through the
+  // flows.
+  for (const method of ['FIFO', 'AVCO'] as const) {
+    const card = computeStockCard(
+      [rcv('r1', 100, 10), wd(inventoryWriteDown(1000, 0)), iss('i1', 100)],
+      method
+    );
+    assert.equal(card.issuedQuantity, 100, method);
+    assert.equal(card.costOfSales, 0, `${method} has nothing left to cost`);
+    assert.equal(card.closingQuantity, 0, method);
+    assert.ok(card.closingValue >= 0, `${method} must not go negative`);
+    assert.equal(card.closingValue, 0, `${method} ends at nil`);
+  }
+});
+
+test('a holding written down between cost formulas foots when issued in pieces', () => {
+  // 3 units at $10 less a $10 write-down leaves $20 — a figure no 2dp unit
+  // cost reproduces exactly. Issuing one at a time is where a scaled layer
+  // would drift a cent per issue and strand a negative balance; both
+  // formulas have to land on the penny.
+  for (const method of ['FIFO', 'AVCO'] as const) {
+    const card = computeStockCard(
+      [rcv('r1', 3, 10), wd(10), iss('i1', 1), iss('i2', 1), iss('i3', 1)],
+      method
+    );
+    assert.equal(card.issuedQuantity, 3, method);
+    assert.equal(card.costOfSales, 20, `${method} issues the whole carrying value`);
+    assert.ok(card.closingValue >= 0, `${method} must not go negative`);
+    assert.equal(card.closingValue, 0, `${method} ends at nil`);
+    assert.equal(card.postable, true, method);
+  }
+});
+
+test('a write-down scales what the remaining layers carry, not what they cost', () => {
+  // FIFO's explanation stays in the prices paid — "100 @ $10" is still why
+  // the first 50 cost $400 after a $200 write-down — while the issue is
+  // valued on the carrying cost those layers now represent.
+  const card = computeStockCard(
+    [rcv('r1', 100, 10), wd(inventoryWriteDown(1000, 800)), iss('i1', 50)],
+    'FIFO'
+  );
+  const issue = card.rows[card.rows.length - 1];
+  assert.equal(issue.consumed.length, 1);
+  assert.equal(issue.consumed[0].quantity, 50);
+  assert.equal(issue.consumed[0].unitCost, 8, 'reported at the carrying cost');
+  assert.equal(issue.value, 400);
 });
