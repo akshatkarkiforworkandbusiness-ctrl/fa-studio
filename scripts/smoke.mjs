@@ -52,6 +52,17 @@ async function main() {
     method: 'POST', headers: { 'Content-Type': 'application/json', ...H }, body: JSON.stringify(body)
   }).then(async r => ({ status: r.status, body: await r.json().catch(() => null) }));
 
+  // The scenario baseline, taken before anything has been posted. Reset is
+  // measured against this rather than against the state at the time, since
+  // the point of a reset is to land back here after every module has added
+  // to the workspace.
+  const fresh = await readCompany();
+  const baseline = {
+    invoices: fresh.invoices.length,
+    bankTransactions: fresh.bankTransactions.length,
+    fixedAssets: fresh.fixedAssets.length
+  };
+
   // 1. Journals must reject account codes that are not on the chart.
   const ghost = await post('/journals', { reference: 'G', date: '2025-12-31', description: 'x',
     lines: [{ accountCode: '9999-NOPE', debit: 500, credit: 0 }, { accountCode: '2130', debit: 0, credit: 500 }] });
@@ -574,6 +585,37 @@ async function main() {
     lines: [{ accountCode: '1210', debit: 100, credit: 0 }, { accountCode: '4000', debit: 0, credit: 100 }]
   });
   check('a bound source type still posts', bound.status, 201);
+
+  // 14. Reset means every operational table, not only the four that existed
+  // when it was written. Purchasing, payroll, staff and the stock card came
+  // later and were not being cleared — so a reset mid-exercise handed back
+  // orders and runs whose journals had just been deleted, every one of them
+  // pointing at an entry that no longer existed.
+  const reset1 = await fetch(`${BASE}/api/companies/${cid}/reset`, { method: 'POST', headers: H });
+  check('reset accepted', reset1.status, 200);
+
+  const clean = await readCompany();
+  check('reset clears journals', clean.journals.length, 0);
+  check('reset clears purchase orders', clean.purchaseOrders.length, 0);
+  check('reset clears employees', clean.employees.length, 0);
+  check('reset clears payroll runs', clean.payrollRuns.length, 0);
+  check('reset clears the stock card', clean.movements.length, 0);
+  check('reset restores the seeded invoices', clean.invoices.length, baseline.invoices);
+  check('reset restores the seeded bank lines', clean.bankTransactions.length, baseline.bankTransactions);
+  check('reset restores the seeded assets', clean.fixedAssets.length, baseline.fixedAssets);
+
+  // The document batch is provisioned on demand, so clearing it is what
+  // makes the next visit start again instead of resuming a half-decided
+  // one — section 10 decided every document in it.
+  const batch = await (await fetch(`${BASE}/api/companies/${cid}/document-review`, { headers: H })).json();
+  check('the batch starts again after reset', batch.decided, 0);
+  check('the restarted batch is complete', batch.documents?.length, 6);
+
+  // A second reset lands in the same place: idempotent, not additive.
+  await fetch(`${BASE}/api/companies/${cid}/reset`, { method: 'POST', headers: H });
+  const clean2 = await readCompany();
+  check('a second reset is stable', clean2.invoices.length, baseline.invoices);
+  check('a second reset keeps the card empty', clean2.movements.length, 0);
 
   // 8. Logging out invalidates the session cookie.
   await fetch(`${BASE}/api/auth/logout`, { method: 'POST', headers: H });

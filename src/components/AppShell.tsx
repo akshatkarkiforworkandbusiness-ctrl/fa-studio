@@ -1156,7 +1156,21 @@ export function AppShell() {
       journals: [],
       invoices: seed.invoices.map((inv, i) => ({ ...inv, id: `inv-reset-${Date.now()}-${i}` })),
       bankTransactions: seed.bankTransactions.map((tx, i) => ({ ...tx, id: `btx-reset-${Date.now()}-${i}` })),
-      fixedAssets: seed.fixedAssets.map((fa, i) => ({ ...fa, id: `fa-reset-${Date.now()}-${i}`, lastDepYear: null }))
+      fixedAssets: seed.fixedAssets.map((fa, i) => ({ ...fa, id: `fa-reset-${Date.now()}-${i}`, lastDepYear: null })),
+      // Purchasing, payroll, staff and the stock card are things the student
+      // does, not things a company is shown already having done — a fresh
+      // workspace starts without them, so a reset has to put them back to
+      // empty. Keeping them was worse than not resetting: their journals had
+      // just been cleared, so every order and run pointed at an entry that
+      // no longer existed.
+      purchaseOrders: [],
+      employees: [],
+      payrollRuns: [],
+      movements: [],
+      // An issue locks the cost formula (IAS 8); with no movements left to
+      // value there is nothing left to protect, so it returns to the
+      // scenario default too.
+      inventoryPolicy: 'FIFO'
     } : c));
     setReviewedStatementsByCompany(prev => ({ ...prev, [activeCompany.id]: false }));
     notify(`${activeCompany.name} reset to clean pre-close baseline.`);

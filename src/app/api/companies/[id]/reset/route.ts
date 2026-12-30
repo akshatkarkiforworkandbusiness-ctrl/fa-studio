@@ -19,12 +19,30 @@ export async function POST(_req: Request, context: { params: Promise<{ id: strin
     prisma.invoiceOrBill.deleteMany({ where: { companyId: company.id } }),
     prisma.bankTransaction.deleteMany({ where: { companyId: company.id } }),
     prisma.fixedAsset.deleteMany({ where: { companyId: company.id } }),
+    // The subledgers that were added after this reset was written. Leaving
+    // them behind meant a reset mid-exercise handed back purchase orders,
+    // staff, payroll runs and a stock card whose journals had just been
+    // deleted: every one of them referenced entries that no longer existed,
+    // so the workspace was worse off than before the reset.
+    prisma.purchaseOrder.deleteMany({ where: { companyId: company.id } }),
+    prisma.employee.deleteMany({ where: { companyId: company.id } }),
+    prisma.payrollRun.deleteMany({ where: { companyId: company.id } }),
+    prisma.stockMovement.deleteMany({ where: { companyId: company.id } }),
     // Rebuilt on next visit rather than re-seeded here: the statement is
     // provisioned on demand, and clearing it is what makes a reset mean it.
     prisma.supplierStatement.deleteMany({ where: { companyId: company.id } }),
+    // Same reasoning, same treatment: the batch provisions itself when the
+    // review tab next opens, so clearing it restarts the exercise instead
+    // of resuming a half-decided one.
+    prisma.reviewDocument.deleteMany({ where: { companyId: company.id } }),
     prisma.companyScenario.update({
       where: { id: company.id },
       data: {
+        // An issue locks the cost formula, because restating issues already
+        // in the ledger is what changing it would cost (IAS 8). With no
+        // movements left to value there is nothing left to protect, so the
+        // policy goes back to the scenario default as well.
+        inventoryPolicy: 'FIFO',
         invoices: { create: seed.invoices },
         bankTransactions: { create: seed.bankTransactions },
         fixedAssets: { create: seed.fixedAssets }
