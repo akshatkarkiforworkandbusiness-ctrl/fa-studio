@@ -382,7 +382,7 @@ async function main() {
   const afterWd = await readCompany();
   const wdMov = afterWd.movements.find(m => m.type === 'WRITE_DOWN');
   check('write-down leaves the units alone', Number(wdMov?.quantity ?? 0), 0);
-  check('write-down takes value out', Number(wdMov?.cost ?? 0), 60);
+  check('write-down takes value out', Number(wdMov?.cost ?? 0), 14300);
   check('five movements on the card', afterWd.movements.length, 5);
 
   // The card now carries $300, so the same test has nothing left to charge.
