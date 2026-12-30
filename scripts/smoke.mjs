@@ -600,6 +600,67 @@ async function main() {
   });
   check('a bound source type still posts', bound.status, 201);
 
+  // 13b. Statements sign-off: opening the pack is not a review, a review
+  // is a submission, and the sign-off belongs to the numbers it was made
+  // against — post anything afterwards and it reopens.
+  const srPath = '/statement-review';
+
+  const viewed = await post(srPath, { action: 'view' });
+  check('opening the statements is recorded as opened', viewed.status, 201);
+  check('opened is not reviewed', viewed.body?.status, 'VIEWED');
+
+  // A submission with nothing in it is refused on every count at once,
+  // each line saying what to do — not waved through with a shrug.
+  const refused = await post(srPath, {
+    action: 'sign-off',
+    evidence: {
+      checks: { equation: false, captions: false, completeness: false },
+      ratioAnswer: 'nothing',
+      riskNote: ''
+    }
+  });
+  check('an empty sign-off is refused', refused.status, 400);
+  check('the refusal names every gap', (refused.body?.errors ?? []).length >= 5, 'true');
+
+  const evidence = {
+    checks: { equation: true, captions: true, completeness: true },
+    ratioAnswer: 'profit-to-re',
+    riskNote: 'Gross margin fell while revenue rose — worth explaining before the pack goes out.'
+  };
+
+  const draft = await post(srPath, { action: 'draft', evidence });
+  check('a draft is saved without signing', draft.status, 201);
+  check('a draft is not a sign-off', draft.body?.status, 'DRAFTED');
+
+  const signedOff = await post(srPath, { action: 'sign-off', evidence });
+  check('a complete sign-off is accepted', signedOff.status, 201);
+  check('the sign-off is recorded as signed', signedOff.body?.status, 'SIGNED_OFF');
+  check('the sign-off carries a timestamp', !!signedOff.body?.signedOffAt, 'true');
+  check('the sign-off names the reviewer', !!signedOff.body?.reviewer, 'true');
+
+  // Reload equivalent: the record comes back from the database with its
+  // evidence, not from whatever the tab happened to be holding.
+  const afterSignoff = await readCompany();
+  check('the sign-off survives a reload', afterSignoff.statementReview?.status, 'SIGNED_OFF');
+  check('the evidence survives a reload', afterSignoff.statementReview?.riskNote, evidence.riskNote);
+
+  // Editing the ledger moves the pack, so the sign-off no longer describes
+  // anything on screen and the review reopens with the evidence intact.
+  const moved = await post('/journals', {
+    reference: 'REVIEW-REOPEN',
+    date: '2025-12-30',
+    description: 'A posting made after sign-off',
+    sourceType: 'MANUAL',
+    lines: [
+      { accountCode: '5500', debit: 10, credit: 0 },
+      { accountCode: '1200', debit: 0, credit: 10 }
+    ]
+  });
+  check('a journal can be posted after sign-off', moved.status, 201);
+
+  const afterReviewPost = await readCompany();
+  check('posting after sign-off reopens the review', afterReviewPost.statementReview?.status, 'INVALIDATED');
+
   // 14. Reset means every operational table, not only the four that existed
   // when it was written. Purchasing, payroll, staff and the stock card came
   // later and were not being cleared — so a reset mid-exercise handed back
@@ -620,6 +681,9 @@ async function main() {
   check('reset restores the seeded invoices', clean.invoices.length, baseline.invoices);
   check('reset restores the seeded bank lines', clean.bankTransactions.length, baseline.bankTransactions);
   check('reset restores the seeded assets', clean.fixedAssets.length, baseline.fixedAssets);
+  // The sign-off described the pack that clearing the journals just took
+  // away, so it goes with them rather than certifying numbers that are gone.
+  check('reset clears the statements sign-off', clean.statementReview ?? null, null);
 
   // The document batch is provisioned on demand, so clearing it is what
   // makes the next visit start again instead of resuming a half-decided

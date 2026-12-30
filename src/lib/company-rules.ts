@@ -2,11 +2,14 @@ import { Prisma } from '@prisma/client';
 import { prisma } from './prisma';
 import { REQUIRED_CONTROL_CODES } from './account-codes';
 import {
+  computeCashFlowStatement,
+  computeFinancialStatements,
   computeGeneralLedger,
   type AccountDef,
   type ComputedAccount,
   type JournalEntryRecord
 } from './accounting-engine';
+import { resolveReview, type StoredStatementReview } from './statement-review';
 
 /**
  * A failure that is the caller's fault (bad payload, unknown account),
@@ -184,4 +187,54 @@ export async function loadCompanyLedger(companyId: string): Promise<{
 /** True when two money amounts agree to within one cent. */
 export function amountsMatch(a: number, b: number): boolean {
   return Math.abs(Math.abs(a) - Math.abs(b)) < 0.005;
+}
+
+/** The stored row as the API returns it: plain values, no Date objects. */
+interface StatementReviewRow {
+  status: string;
+  checks: unknown;
+  ratioAnswer: string | null;
+  riskNote: string | null;
+  fingerprint: string | null;
+  signedOffAt: Date | null;
+  reviewer: string | null;
+}
+
+function toStored(row: StatementReviewRow): StoredStatementReview {
+  return {
+    status: row.status as StoredStatementReview['status'],
+    checks: (row.checks ?? null) as StoredStatementReview['checks'],
+    ratioAnswer: row.ratioAnswer,
+    riskNote: row.riskNote,
+    fingerprint: row.fingerprint,
+    signedOffAt: row.signedOffAt ? row.signedOffAt.toISOString() : null,
+    reviewer: row.reviewer
+  };
+}
+
+/**
+ * Resolve a stored statement review against the pack as it stands.
+ *
+ * A sign-off describes the numbers it was made against, so anything that
+ * has moved since reopens it. The fingerprint is canonical, so the value
+ * computed here from the database matches the one the browser computes
+ * from the payload — the server resolves for API consumers, the view
+ * resolves again after its own postings, and the two cannot disagree.
+ *
+ * Only a signed-off record costs a ledger load; opened and drafted
+ * records pass straight through.
+ */
+export async function resolveStatementReview(
+  companyId: string,
+  row: StatementReviewRow | null
+): Promise<StoredStatementReview | null> {
+  if (!row) return null;
+  const stored = toStored(row);
+  if (stored.status !== 'SIGNED_OFF') return stored;
+
+  const { accountDefs, records } = await loadCompanyLedger(companyId);
+  const reporting = computeGeneralLedger(accountDefs, records, { excludeClosing: true });
+  const statements = computeFinancialStatements(reporting);
+  const cashFlow = computeCashFlowStatement(reporting, records, statements);
+  return resolveReview(stored, statements, cashFlow);
 }

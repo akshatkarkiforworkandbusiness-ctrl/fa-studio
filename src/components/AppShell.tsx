@@ -38,6 +38,13 @@ import {
 } from '@/lib/payroll';
 import type { EmployeeRecord, PayrollComputation, PayrollRunRecord } from '@/lib/payroll';
 import {
+  resolveReview,
+  statementsFingerprint,
+  validateSignOff,
+  type StatementReviewEvidence,
+  type StoredStatementReview
+} from '@/lib/statement-review';
+import {
   buildThreeWayMatch,
   createPurchaseOrder,
   recordReceipt,
@@ -98,6 +105,8 @@ interface CompanyWorkspace {
   movements: StockMovementRecord[];
   inventoryPolicy: CostingMethod;
   fiscalYearEnd: string;
+  /** The statements sign-off as the server last resolved it (guest: held here). */
+  statementReview: StoredStatementReview | null;
 }
 
 function buildGuestWorkspaces(): CompanyWorkspace[] {
@@ -128,7 +137,8 @@ function buildGuestWorkspaces(): CompanyWorkspace[] {
     employees: [],
     payrollRuns: [],
     inventoryPolicy: 'FIFO',
-    fiscalYearEnd: s.fiscalYearEnd
+    fiscalYearEnd: s.fiscalYearEnd,
+    statementReview: null
   }));
 }
 
@@ -161,7 +171,6 @@ export function AppShell() {
   const [companies, setCompanies] = useState<CompanyWorkspace[]>(() => buildGuestWorkspaces());
   const [activeCompanyId, setActiveCompanyId] = useState<string>('guest-1');
   const [completedTopics, setCompletedTopics] = useState<Record<string, boolean>>({});
-  const [reviewedStatementsByCompany, setReviewedStatementsByCompany] = useState<Record<string, boolean>>({});
   const [toast, setToast] = useState<string | null>(null);
 
   function notify(msg: string) {
@@ -172,9 +181,113 @@ export function AppShell() {
   function navigateTab(tab: string) {
     setActiveTab(tab);
     setMobileOpen(false);
-    if (tab === 'statements') {
-      setReviewedStatementsByCompany(prev => ({ ...prev, [activeCompanyId]: true }));
+    // Opening the pack is recorded as opened, never as reviewed: the
+    // mission step moves only when a sign-off is submitted.
+    if (tab === 'statements') void markStatementsViewed();
+  }
+
+  function applyStatementReview(record: StoredStatementReview) {
+    setCompanies(prev =>
+      prev.map(c => (c.id === activeCompanyId ? { ...c, statementReview: record } : c))
+    );
+  }
+
+  /** The tab was opened. Three states exist; this is the first of them. */
+  async function markStatementsViewed() {
+    // Already opened, drafted or signed — looking again changes nothing,
+    // and it certainly never signs anything off.
+    if (activeCompany.statementReview) return;
+
+    if (user) {
+      try {
+        const res = await fetch(`/api/companies/${activeCompany.id}/statement-review`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'view' })
+        });
+        if (res.ok) {
+          applyStatementReview((await res.json()) as StoredStatementReview);
+          return;
+        }
+      } catch {
+        // The tab still opens without the record; the next sign-off persists it.
+      }
     }
+    applyStatementReview({
+      status: 'VIEWED',
+      checks: null,
+      ratioAnswer: null,
+      riskNote: null,
+      fingerprint: null,
+      signedOffAt: null,
+      reviewer: null
+    });
+  }
+
+  /**
+   * Submit the review. A draft keeps whatever was typed; a sign-off has
+   * to pass the evidence check, then it fingerprints the pack it is
+   * describing and names who signed. The server validates again — the
+   * guest sandbox has no server, so the same function runs here either
+   * way and the two can never disagree about what counts.
+   */
+  async function submitStatementReview(
+    mode: 'draft' | 'sign-off',
+    evidence: StatementReviewEvidence
+  ): Promise<{ ok: boolean; errors?: string[] }> {
+    if (mode === 'sign-off') {
+      const errors = validateSignOff(evidence);
+      if (errors.length) return { ok: false, errors };
+    }
+
+    if (user) {
+      try {
+        const res = await fetch(`/api/companies/${activeCompany.id}/statement-review`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: mode, evidence })
+        });
+        const body = await res.json().catch(() => null);
+        if (!res.ok) {
+          return {
+            ok: false,
+            errors: body?.errors ?? [body?.error ?? 'The sign-off could not be saved.']
+          };
+        }
+        applyStatementReview(body as StoredStatementReview);
+        notify(mode === 'sign-off' ? 'Statements signed off.' : 'Draft saved.');
+        return { ok: true };
+      } catch {
+        return { ok: false, errors: ['Could not reach the server — nothing was saved.'] };
+      }
+    }
+
+    // Guest sandbox: the same record, held in this tab, because the whole
+    // workspace lives in this tab. The fingerprint is taken here from the
+    // pack on screen — the only pack a guest has.
+    const record: StoredStatementReview =
+      mode === 'sign-off'
+        ? {
+            status: 'SIGNED_OFF',
+            checks: evidence.checks,
+            ratioAnswer: evidence.ratioAnswer,
+            riskNote: evidence.riskNote,
+            fingerprint: statementsFingerprint(statements, cashFlow),
+            signedOffAt: new Date().toISOString(),
+            reviewer: 'Guest Sandbox'
+          }
+        : {
+            status: 'DRAFTED',
+            checks: evidence.checks,
+            ratioAnswer: evidence.ratioAnswer,
+            riskNote: evidence.riskNote,
+            fingerprint: null,
+            signedOffAt: null,
+            reviewer: null
+          };
+    applyStatementReview(record);
+    notify(mode === 'sign-off' ? 'Statements signed off.' : 'Draft saved.');
+    return { ok: true };
   }
 
   async function syncFromServer() {
@@ -224,6 +337,12 @@ export function AppShell() {
     () => computeCashFlowStatement(reportingLedger, activeCompany.journals, statements),
     [reportingLedger, activeCompany.journals, statements]
   );
+  // The sign-off resolved against the pack on screen right now: it holds
+  // only while the numbers it describes are still the numbers there.
+  const review = useMemo(
+    () => resolveReview(activeCompany.statementReview, statements, cashFlow),
+    [activeCompany.statementReview, statements, cashFlow]
+  );
 
   const activeMission = INTERNSHIP_MISSIONS[activeCompany.slug] || INTERNSHIP_MISSIONS['meridian-retail'];
   // Which specialisation the student is working through. Held here rather than
@@ -244,11 +363,11 @@ export function AppShell() {
           invoices: activeCompany.invoices,
           fixedAssets: activeCompany.fixedAssets,
           statements,
-          statementsReviewed: !!reviewedStatementsByCompany[activeCompany.id]
+          statementsReviewed: review.status === 'SIGNED_OFF'
         },
         missionTopic
       ),
-    [activeCompany, statements, reviewedStatementsByCompany, missionTopic]
+    [activeCompany, statements, review, missionTopic]
   );
   const completedCloseSteps = Object.values(missionStepStatus).filter(Boolean).length;
   const totalMissionSteps = missionSteps.length;
@@ -1145,8 +1264,9 @@ export function AppShell() {
     if (user) {
       const res = await fetch(`/api/companies/${activeCompany.id}/reset`, { method: 'POST' });
       if (res.ok) {
+        // The refetch brings the workspace back with the review cleared —
+        // the reset deleted it server-side, and the payload says so.
         await syncFromServer();
-        setReviewedStatementsByCompany(prev => ({ ...prev, [activeCompany.id]: false }));
         notify(`${activeCompany.name} reset to clean pre-close baseline.`);
         return;
       }
@@ -1176,9 +1296,11 @@ export function AppShell() {
       // An issue locks the cost formula (IAS 8); a reset clears every issue
       // and write-down, so nothing has been valued under a policy yet and
       // it returns to the scenario default too.
-      inventoryPolicy: 'FIFO'
+      inventoryPolicy: 'FIFO',
+      // The sign-off described a pack that clearing the journals has just
+      // taken away, so it starts over with the workspace.
+      statementReview: null
     } : c));
-    setReviewedStatementsByCompany(prev => ({ ...prev, [activeCompany.id]: false }));
     notify(`${activeCompany.name} reset to clean pre-close baseline.`);
   }
 
@@ -1499,7 +1621,13 @@ export function AppShell() {
             />
           )}
           {activeTab === 'statements' && (
-            <FinancialStatementsView companyName={activeCompany.name} statements={statements} cashFlow={cashFlow} />
+            <FinancialStatementsView
+              companyName={activeCompany.name}
+              statements={statements}
+              cashFlow={cashFlow}
+              review={review}
+              onSubmit={submitStatementReview}
+            />
           )}
           {activeTab === 'working-papers' && (
             <WorkingPapersView

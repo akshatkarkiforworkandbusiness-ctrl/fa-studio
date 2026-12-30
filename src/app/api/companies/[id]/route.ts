@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
 import { serialize } from '@/lib/serialize';
+import { resolveStatementReview } from '@/lib/company-rules';
 
 export async function GET(_req: Request, context: { params: Promise<{ id: string }> }) {
   const user = await getCurrentUser();
@@ -25,9 +26,13 @@ export async function GET(_req: Request, context: { params: Promise<{ id: string
         orderBy: { createdAt: 'desc' },
         include: { lines: { orderBy: { position: 'asc' } } }
       },
-      movements: { orderBy: { position: 'asc' } }
+      movements: { orderBy: { position: 'asc' } },
+      statementReview: true
     }
   });
   if (!company) return NextResponse.json({ error: 'Company not found' }, { status: 404 });
-  return NextResponse.json(serialize({ company }));
+  // The sign-off is resolved against the current statements: it describes
+  // the pack it was made against, and the pack moves when the ledger does.
+  const review = await resolveStatementReview(id, company.statementReview);
+  return NextResponse.json(serialize({ company: { ...company, statementReview: review } }));
 }

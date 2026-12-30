@@ -35,6 +35,10 @@ export async function POST(_req: Request, context: { params: Promise<{ id: strin
     // review tab next opens, so clearing it restarts the exercise instead
     // of resuming a half-decided one.
     prisma.reviewDocument.deleteMany({ where: { companyId: company.id } }),
+    // A sign-off describes the pack it was made against. Clearing the
+    // journals takes that pack away, so the review returns to not-started
+    // rather than carrying a certificate for numbers that no longer exist.
+    prisma.statementReview.deleteMany({ where: { companyId: company.id } }),
     prisma.companyScenario.update({
       where: { id: company.id },
       data: {

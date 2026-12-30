@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
 import { serialize } from '@/lib/serialize';
+import { resolveStatementReview } from '@/lib/company-rules';
 
 export async function GET() {
   const user = await getCurrentUser();
@@ -25,8 +26,18 @@ export async function GET() {
         orderBy: { createdAt: 'desc' },
         include: { lines: { orderBy: { position: 'asc' } } }
       },
-      movements: { orderBy: { position: 'asc' } }
+      movements: { orderBy: { position: 'asc' } },
+      statementReview: true
     }
   });
-  return NextResponse.json(serialize({ companies }));
+  // A sign-off only holds while the pack it describes is unchanged, so the
+  // stored record is resolved against the current statements on its way
+  // out rather than shipped as a stale certificate.
+  const resolved = await Promise.all(
+    companies.map(async c => ({
+      ...c,
+      statementReview: await resolveStatementReview(c.id, c.statementReview)
+    }))
+  );
+  return NextResponse.json(serialize({ companies: resolved }));
 }

@@ -71,7 +71,9 @@ test('the guest reset clears the same collections as the server', () => {
     // leave the guest card behind the guest ledger's opening debit, which
     // is the very mismatch this whole finding is about.
     'seed.movements.map',
-    "inventoryPolicy: 'FIFO'"
+    "inventoryPolicy: 'FIFO'",
+    // The sign-off went with the journals it described.
+    'statementReview: null'
   ]) {
     assert.ok(body.includes(field), `guest reset does not restore ${field}`);
   }

@@ -2,19 +2,76 @@
 
 import React, { useState } from 'react';
 import type { CashFlowStatement, FinancialStatements } from '@/lib/accounting-engine';
+import {
+  RATIO_OPTIONS,
+  RATIO_QUESTION,
+  RISK_NOTE_MIN_LENGTH,
+  type ResolvedStatementReview,
+  type StatementReviewChecks,
+  type StatementReviewEvidence,
+  type StatementReviewStatus
+} from '@/lib/statement-review';
 
 const fmt = (n: number) => (n < 0 ? `($${Math.abs(Math.round(n)).toLocaleString('en-US')})` : `$${Math.round(n).toLocaleString('en-US')}`);
+
+const STATUS_LABEL: Record<StatementReviewStatus, string> = {
+  NOT_STARTED: 'Not started',
+  VIEWED: 'Opened',
+  DRAFTED: 'Drafted',
+  SIGNED_OFF: 'Signed off',
+  INVALIDATED: 'Reopened'
+};
+
+const STATUS_CLASS: Record<StatementReviewStatus, string> = {
+  NOT_STARTED: 'bg-slate-100 text-slate-600',
+  VIEWED: 'bg-sky-100 text-sky-800',
+  DRAFTED: 'bg-amber-100 text-amber-800',
+  SIGNED_OFF: 'bg-emerald-100 text-emerald-800',
+  INVALIDATED: 'bg-rose-100 text-rose-800'
+};
+
+/** The three confirmations, in the language the close mission uses. */
+const CONFIRMATIONS: Array<{ key: keyof StatementReviewChecks; label: string }> = [
+  { key: 'equation', label: 'The statement of financial position balances — assets = liabilities + equity' },
+  { key: 'captions', label: 'Revenue and expenses have landed in the right captions' },
+  { key: 'completeness', label: 'Nothing obvious is missing from the pack' }
+];
 
 export function FinancialStatementsView({
   companyName,
   statements,
-  cashFlow
+  cashFlow,
+  review,
+  onSubmit
 }: {
   companyName: string;
   statements: FinancialStatements;
   cashFlow: CashFlowStatement;
+  review: ResolvedStatementReview;
+  onSubmit: (
+    mode: 'draft' | 'sign-off',
+    evidence: StatementReviewEvidence
+  ) => Promise<{ ok: boolean; errors?: string[] }>;
 }) {
   const [mode, setMode] = useState<'ias1' | 'ifrs18'>('ifrs18');
+  // Seeded from whatever was last saved, so a reopened review comes back
+  // with the student's own evidence rather than a blank form.
+  const [checks, setChecks] = useState<StatementReviewChecks>(
+    () => review.checks ?? { equation: false, captions: false, completeness: false }
+  );
+  const [ratioAnswer, setRatioAnswer] = useState(() => review.ratioAnswer ?? '');
+  const [riskNote, setRiskNote] = useState(() => review.riskNote ?? '');
+  const [errors, setErrors] = useState<string[]>([]);
+  const [saving, setSaving] = useState(false);
+
+  const signed = review.status === 'SIGNED_OFF';
+
+  async function submit(kind: 'draft' | 'sign-off') {
+    setSaving(true);
+    const result = await onSubmit(kind, { checks, ratioAnswer, riskNote });
+    setSaving(false);
+    setErrors(result.ok ? [] : result.errors ?? ['The sign-off could not be saved.']);
+  }
 
   return (
     <div className="space-y-6">
@@ -197,6 +254,154 @@ export function FinancialStatementsView({
             </div>
           ))}
         </div>
+      </div>
+
+      {/* Review & sign-off — opening the tab is not a review */}
+      <div
+        className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4"
+        data-testid="statement-signoff"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-bold text-slate-900">Review &amp; Sign-off</h3>
+            <p className="text-xs text-slate-500 mt-1 max-w-2xl">
+              Opening these statements records <span className="font-semibold">opened</span>, not
+              <span className="font-semibold"> reviewed</span>. Signing off records what you checked, the conclusion you
+              reached and when you reached it — and it belongs to these numbers: post anything afterwards and the review
+              reopens, because the pack you signed is no longer the pack on screen.
+            </p>
+          </div>
+          <span
+            className={`shrink-0 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${STATUS_CLASS[review.status]}`}
+            data-testid="statement-review-status"
+          >
+            {STATUS_LABEL[review.status]}
+          </span>
+        </div>
+
+        {signed && review.signedOffAt && (
+          <div
+            className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-900 space-y-2"
+            data-testid="statement-signed"
+          >
+            <div className="font-bold">
+              Signed off {new Date(review.signedOffAt).toLocaleString()} by {review.reviewer ?? 'unknown reviewer'}
+            </div>
+            <ul className="space-y-0.5">
+              {CONFIRMATIONS.filter(c => review.checks?.[c.key]).map(c => (
+                <li key={c.key}>✓ {c.label}</li>
+              ))}
+            </ul>
+            <div>
+              Tie-out answered:{' '}
+              <span className="font-semibold">
+                {RATIO_OPTIONS.find(o => o.id === review.ratioAnswer)?.label ?? review.ratioAnswer}
+              </span>
+            </div>
+            <div>
+              Note: <span className="italic">“{review.riskNote}”</span>
+            </div>
+          </div>
+        )}
+
+        {review.status === 'INVALIDATED' && (
+          <div
+            className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-900"
+            data-testid="statement-review-reopened"
+          >
+            <span className="font-bold">Review reopened.</span> The ledger moved after this sign-off, so the pack on
+            screen is no longer the pack that was signed. Read it again and sign off once more.
+          </div>
+        )}
+
+        {!signed && (
+          <div className="space-y-4">
+            <fieldset className="space-y-1.5">
+              <legend className="text-[11px] font-bold uppercase text-slate-500">Confirm what you checked</legend>
+              {CONFIRMATIONS.map(c => (
+                <label key={c.key} className="flex items-start gap-2 text-xs text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={checks[c.key]}
+                    onChange={e =>
+                      setChecks(prev => ({ ...prev, [c.key]: e.target.checked }) as StatementReviewChecks)
+                    }
+                    className="mt-0.5"
+                    data-testid={`signoff-check-${c.key}`}
+                  />
+                  <span>{c.label}</span>
+                </label>
+              ))}
+            </fieldset>
+
+            <fieldset className="space-y-1.5">
+              <legend className="text-[11px] font-bold uppercase text-slate-500">{RATIO_QUESTION}</legend>
+              {RATIO_OPTIONS.map(option => (
+                <label key={option.id} className="flex items-start gap-2 text-xs text-slate-700">
+                  <input
+                    type="radio"
+                    name="signoff-ratio"
+                    checked={ratioAnswer === option.id}
+                    onChange={() => setRatioAnswer(option.id)}
+                    className="mt-0.5"
+                    data-testid={`signoff-ratio-${option.id}`}
+                  />
+                  <span>{option.label}</span>
+                </label>
+              ))}
+            </fieldset>
+
+            <div className="space-y-1.5">
+              <label htmlFor="signoff-note" className="text-[11px] font-bold uppercase text-slate-500">
+                Risk or variance you noticed
+              </label>
+              <textarea
+                id="signoff-note"
+                value={riskNote}
+                onChange={e => setRiskNote(e.target.value)}
+                rows={3}
+                placeholder="One line: what would you flag to a reviewer, and why?"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-brand-500"
+                data-testid="signoff-note"
+              />
+              <p className="text-[11px] text-slate-500">
+                At least {RISK_NOTE_MIN_LENGTH} characters — a note, not a tick.
+              </p>
+            </div>
+
+            {errors.length > 0 && (
+              <ul
+                className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-900 space-y-1"
+                data-testid="signoff-errors"
+              >
+                {errors.map(e => (
+                  <li key={e}>• {e}</li>
+                ))}
+              </ul>
+            )}
+
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => void submit('draft')}
+                disabled={saving}
+                className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                data-testid="signoff-draft"
+              >
+                Save draft
+              </button>
+              <button
+                type="button"
+                onClick={() => void submit('sign-off')}
+                disabled={saving}
+                className="px-4 py-2 rounded-xl bg-brand-600 text-white text-xs font-semibold hover:bg-brand-700 disabled:opacity-50"
+                data-testid="signoff-submit"
+              >
+                Sign off the reporting pack
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

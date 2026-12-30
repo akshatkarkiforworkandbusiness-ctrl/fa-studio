@@ -58,6 +58,7 @@ model CompanyScenario {
   movements        StockMovement[]
   statements       SupplierStatement[]
   reviewDocuments  ReviewDocument[]
+  statementReview  StatementReview?
 
   @@unique([userId, slug])
 }
@@ -456,4 +457,28 @@ model StudyProgress {
   updatedAt   DateTime @updatedAt
 
   @@unique([userId, topicCode])
+}
+
+// The sign-off on the reporting pack. Opening the statements tab is not a
+// review; a review is a submission — the confirmations the student ticked
+// against what they read, the answer to the question that ties the
+// statements together, the risk or variance they named, and a timestamp
+// against a name. The fingerprint is the pack as it stood at sign-off:
+// post anything afterwards and the stored sign-off no longer describes the
+// statements on screen, so the review reopens rather than silently holds.
+model StatementReview {
+  id          String          @id @default(cuid())
+  company     CompanyScenario @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  companyId   String          @unique
+  // VIEWED (opened — not enough) | DRAFTED (evidence entered, not
+  // submitted) | SIGNED_OFF (evidence submitted and accepted).
+  status      String          @default("VIEWED")
+  checks      Json?
+  ratioAnswer String?
+  riskNote    String?
+  fingerprint String?
+  signedOffAt DateTime?
+  reviewer    String?
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
 }
