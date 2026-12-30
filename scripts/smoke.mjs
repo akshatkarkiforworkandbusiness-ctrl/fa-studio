@@ -608,7 +608,7 @@ async function main() {
   // makes the next visit start again instead of resuming a half-decided
   // one — section 10 decided every document in it.
   const batch = await (await fetch(`${BASE}/api/companies/${cid}/document-review`, { headers: H })).json();
-  check('the batch starts again after reset', batch.decided, 0);
+  check('the batch starts again after reset', batch.result?.decided, 0);
   check('the restarted batch is complete', batch.documents?.length, 6);
 
   // A second reset lands in the same place: idempotent, not additive.
