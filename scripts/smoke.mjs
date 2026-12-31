@@ -588,6 +588,86 @@ async function main() {
   });
   check('a closed attempt cannot be submitted again', twice.status, 400);
 
+  // 11b. The Work Inbox keeps its own attempt history (F-15): appended
+  // per document so first try and final try both stay readable, and a
+  // new queue adds rows instead of rewriting old ones. The unfinished
+  // document also joins the re-test queue the exam tab shows.
+  const workItemId = 'inbox-20250630-0';
+  const firstCheck = await post('/inbox-attempts', {
+    action: 'attempt',
+    itemId: workItemId,
+    queueSeed: 20250630,
+    topic: 'INVENTORY',
+    picked: 'Accrual',
+    classificationCorrect: false,
+    grade: { status: 'INCORRECT', marksAwarded: 0, marksAvailable: 4, feedback: ['Not yet'] },
+    lines: [{ accountCode: '5000', debit: 100, credit: 0 }],
+    passed: false
+  });
+  check('first work attempt recorded', firstCheck.status, 201);
+  check('the first try is attempt 1', firstCheck.body?.attempt?.attemptNo, 1);
+
+  const finalCheck = await post('/inbox-attempts', {
+    action: 'attempt',
+    itemId: workItemId,
+    queueSeed: 20250630,
+    topic: 'INVENTORY',
+    picked: 'Accrual',
+    classificationCorrect: false,
+    grade: { status: 'CORRECT', marksAwarded: 4, marksAvailable: 4, feedback: [] },
+    lines: [
+      { accountCode: '5000', debit: 100, credit: 0 },
+      { accountCode: '1220', debit: 0, credit: 100 }
+    ],
+    passed: true
+  });
+  check('the retry is a new row, not an overwrite', finalCheck.status, 201);
+  check('the retry is attempt 2', finalCheck.body?.attempt?.attemptNo, 2);
+
+  const history = await (await fetch(`${BASE}/api/companies/${cid}/inbox-attempts`, { headers: H })).json();
+  check('both attempts survive a reload', history.attempts?.length, 2);
+  check('first response still available', String(history.attempts?.[0]?.gradeJson ?? '').includes('INCORRECT'), 'true');
+  check('final response still available', String(history.attempts?.[1]?.gradeJson ?? '').includes('CORRECT'), 'true');
+
+  // The record links to the entry it became — stamped on the attempt
+  // that earned it, never rewriting the first.
+  const postedLink = await post('/inbox-attempts', { action: 'posted', itemId: workItemId, reference: 'INBX-SMOKE01' });
+  check('posted link recorded', postedLink.status, 201);
+  check('the reference lands on the latest attempt', postedLink.body?.attempt?.postedReference, 'INBX-SMOKE01');
+  const historyAfterPost = await (await fetch(`${BASE}/api/companies/${cid}/inbox-attempts`, { headers: H })).json();
+  check('history grows, never rewrites', historyAfterPost.attempts?.length, 2);
+  check('the first attempt keeps its own record', historyAfterPost.attempts?.[0]?.postedReference ?? null, null);
+
+  // A new queue appends its own rows rather than taking the old ones.
+  const otherQueue = await post('/inbox-attempts', {
+    action: 'attempt',
+    itemId: 'inbox-zzz99-0',
+    queueSeed: 999999,
+    topic: 'ERRORS',
+    picked: 'Suspense',
+    classificationCorrect: false,
+    grade: { status: 'INCORRECT', marksAwarded: 0, marksAvailable: 4, feedback: [] },
+    lines: [{ accountCode: '5500', debit: 1, credit: 0 }],
+    passed: false
+  });
+  check('a new queue records its own attempt', otherQueue.status, 201);
+  const afterQueue = await (await fetch(`${BASE}/api/companies/${cid}/inbox-attempts`, { headers: H })).json();
+  check('the old queue history is not overwritten', afterQueue.attempts?.length, 3);
+  check('the old first attempt is still attempt 1', afterQueue.attempts?.[0]?.attemptNo, 1);
+
+  // The re-test queue the exam tab shows now spans both: the posted
+  // document has left, the unfinished one has joined.
+  const rq2 = await (await fetch(`${BASE}/api/exam/review`, { headers: H })).json();
+  const workDue = (rq2.queue?.items ?? []).filter(i => String(i.questionId).includes('inbox-zzz99-0'));
+  check('the unfinished document reaches the re-test queue', workDue.length, 1);
+  check('it carries its miss count', workDue[0]?.timesMissed, 1);
+  check(
+    'the posted document has left the queue',
+    (rq2.queue?.items ?? []).some(i => String(i.questionId).includes(workItemId)),
+    'false'
+  );
+  check('the queue counts both work documents', (rq2.queue?.total ?? 0) + (rq2.queue?.mastered ?? 0), 3);
+
   // 12. Posting is atomic: a document never exists without its journal,
   // and a bank line settles exactly once.
   //

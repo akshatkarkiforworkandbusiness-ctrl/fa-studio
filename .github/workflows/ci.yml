@@ -131,6 +131,12 @@ jobs:
       - name: Work inbox browser test (inbox-e2e.mjs)
         run: node scripts/inbox-e2e.mjs
 
+      # Work inbox history (F-15): signed in, the attempt record survives a
+      # reload — first response and final response both — and generating a
+      # new queue adds rows instead of overwriting the previous sitting's.
+      - name: Work inbox history browser test (inbox-history-e2e.mjs)
+        run: node scripts/inbox-history-e2e.mjs
+
       # Purchase cycle: an over-billed invoice must not be postable, and the
       # posted bill must carry what ARRIVED rather than what was ordered.
       - name: Purchase cycle browser test (purchase-cycle-e2e.mjs)

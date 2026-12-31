@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, FileText, Inbox, Plus, RotateCcw, Trash2 } from 'lucide-react';
 
 import { buildWorkInbox } from '@/lib/work-inbox';
@@ -10,6 +10,8 @@ import type { EventGrade } from '@/lib/practice-lab';
 import type { AccountDef, ComputedAccount, JournalLineInput } from '@/lib/accounting-engine';
 
 interface InboxViewProps {
+  /** Which company's chart (and attempt history) this inbox belongs to. */
+  companyId: string;
   accounts: AccountDef[];
   ledger: Record<string, ComputedAccount>;
   fiscalYearEnd: string;
@@ -35,6 +37,26 @@ interface Attempt {
   picked: string;
   /** The journal as it stood when they pressed Check. */
   journal: EventGrade;
+  /**
+   * The lines as submitted. Kept alongside the grade so pressing Check
+   * again with nothing changed is recognised as the same attempt rather
+   * than recorded as a new one (F-15 — the history counts tries, not
+   * clicks).
+   */
+  lines: JournalLineInput[];
+}
+
+/** One persisted check as `/api/companies/[id]/inbox-attempts` returns it. */
+interface AttemptRow {
+  id: string;
+  itemId: string;
+  attemptNo: number;
+  picked: string;
+  classificationCorrect: boolean;
+  gradeJson: string;
+  linesJson: string;
+  postedReference: string | null;
+  createdAt: string;
 }
 
 const blankRow = (): EntryRow => ({ accountCode: '', debit: '', credit: '' });
@@ -56,9 +78,40 @@ const STATUS_STYLE: Record<EventGrade['status'], { badge: string; label: string 
 
 const isPassing = (g: EventGrade) => g.status === 'CORRECT' || g.status === 'NO_ENTRY_REQUIRED';
 
+/** Stored lines, read back defensively — a corrupt record is not an outage. */
+const parseLines = (json: string): JournalLineInput[] => {
+  try {
+    const parsed: unknown = JSON.parse(json);
+    return Array.isArray(parsed) ? (parsed as JournalLineInput[]) : [];
+  } catch {
+    return [];
+  }
+};
+
+/** The grade label a stored attempt was shown, for the history strip. */
+const storedStatusLabel = (json: string): string => {
+  try {
+    const g = JSON.parse(json) as EventGrade;
+    return STATUS_STYLE[g.status]?.label ?? 'Checked';
+  } catch {
+    return 'Checked';
+  }
+};
+
+/** `Dr 5500 $400 · Cr 1200 $400` — a whole submitted entry on one line. */
+const linesSummary = (lines: JournalLineInput[]) =>
+  lines
+    .map(l => `${l.debit > 0 ? 'Dr' : 'Cr'} ${l.accountCode} ${exact(l.debit > 0 ? l.debit : l.credit)}`)
+    .join(' · ');
+
+/** True while the rows are still the two blanks the queue reset put there. */
+const isBlankRows = (rows: EntryRow[] | undefined) =>
+  Boolean(rows) && rows!.length === 2 && rows!.every(r => !r.accountCode && !r.debit && !r.credit);
+
 const FIRST_SEED = 20250630;
 
 export function InboxView({
+  companyId,
   accounts,
   ledger,
   fiscalYearEnd,
@@ -73,6 +126,14 @@ export function InboxView({
   const [showAnswer, setShowAnswer] = useState<Record<string, boolean>>({});
   const [posted, setPosted] = useState<Record<string, boolean>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
+  /** Every check this account ever made, per document (F-15). */
+  const [attemptHistory, setAttemptHistory] = useState<Record<string, AttemptRow[]>>({});
+  /**
+   * The in-flight save of each document's latest check. Posting must wait
+   * for it: stamping "posted" against whichever row the server already has
+   * would credit the entry to a try that was never posted.
+   */
+  const pendingRecords = useRef<Record<string, Promise<void>>>({});
 
   const items = useMemo(
     () =>
@@ -89,7 +150,10 @@ export function InboxView({
   const ctx = useMemo(() => ({ accounts, ledger }), [accounts, ledger]);
 
   // A new queue, or a different company, means the state held against the
-  // old item ids no longer describes anything on screen.
+  // old item ids no longer describes anything on screen — including the
+  // attempt history: a reset wipes the server's copy (the journals those
+  // attempts posted are gone), so keeping the local copy would claim
+  // postings the ledger no longer has.
   useEffect(() => {
     const blank: Record<string, EntryRow[]> = {};
     for (const item of items) blank[item.id] = [blankRow(), blankRow()];
@@ -99,8 +163,98 @@ export function InboxView({
     setShowAnswer({});
     setPosted({});
     setBusyId(null);
+    setAttemptHistory({});
     setSelectedId(items[0]?.id ?? null);
   }, [items]);
+
+  // F-15: hang the server's record of every check back on the queue. The
+  // latest attempt per document restores what was picked, what was written
+  // and how it was graded — a reload must not erase the attempt that
+  // produced the ledger entry still sitting in the books. Rows are only
+  // ever appended server-side, so nothing here can overwrite newer local
+  // work: a row already in `history` wins over a refetch.
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch(`/api/companies/${companyId}/inbox-attempts`, { cache: 'no-store' });
+        if (!res.ok) return;
+        const data = (await res.json()) as { signedIn?: boolean; attempts?: AttemptRow[] };
+        if (cancelled || !data.attempts?.length) return;
+
+        const grouped: Record<string, AttemptRow[]> = {};
+        for (const row of data.attempts) (grouped[row.itemId] ??= []).push(row);
+
+        setAttemptHistory(prev => {
+          const next = { ...prev };
+          for (const [itemId, fetched] of Object.entries(grouped)) {
+            const known = new Set((next[itemId] ?? []).map(r => r.id));
+            next[itemId] = [...fetched.filter(r => !known.has(r.id)), ...(next[itemId] ?? [])];
+          }
+          return next;
+        });
+
+        setAttempts(prev => {
+          const next = { ...prev };
+          for (const [itemId, list] of Object.entries(grouped)) {
+            if (next[itemId]) continue;
+            const last = list[list.length - 1];
+            try {
+              next[itemId] = {
+                classification: last.classificationCorrect,
+                picked: last.picked,
+                journal: JSON.parse(last.gradeJson) as EventGrade,
+                lines: parseLines(last.linesJson)
+              };
+            } catch {
+              /* one corrupt record must not blank the rest of the queue */
+            }
+          }
+          return next;
+        });
+
+        setChoice(prev => {
+          const next = { ...prev };
+          for (const [itemId, list] of Object.entries(grouped)) {
+            if (!next[itemId]) next[itemId] = list[list.length - 1].picked;
+          }
+          return next;
+        });
+
+        setRows(prev => {
+          const next = { ...prev };
+          for (const [itemId, list] of Object.entries(grouped)) {
+            // Replace only the untouched blanks: anything the student has
+            // typed since arriving outranks a refetch.
+            if (!isBlankRows(next[itemId])) continue;
+            const lines = parseLines(list[list.length - 1].linesJson);
+            if (lines.length) {
+              next[itemId] = lines.map(l => ({
+                accountCode: l.accountCode,
+                debit: l.debit ? String(l.debit) : '',
+                credit: l.credit ? String(l.credit) : ''
+              }));
+            }
+          }
+          return next;
+        });
+
+        setPosted(prev => {
+          const next = { ...prev };
+          for (const [itemId, list] of Object.entries(grouped)) {
+            if (!next[itemId] && list.some(r => r.postedReference)) next[itemId] = true;
+          }
+          return next;
+        });
+      } catch {
+        // History is best-effort: the inbox works without it, exactly as
+        // it did before it was remembered.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [companyId]);
 
   const numericOf = (itemId: string): JournalLineInput[] =>
     (rows[itemId] ?? [])
@@ -131,14 +285,56 @@ export function InboxView({
     if (!picked) return;
     const answer = numericOf(item.id);
     if (!answer.length) return;
-    setAttempts(prev => ({
-      ...prev,
-      [item.id]: {
-        classification: picked === item.answer,
-        picked,
-        journal: gradeEvent(item.event, ctx, answer)
-      }
+
+    const prev = attempts[item.id];
+    // Check again with nothing changed is the same attempt, not a new
+    // one: the history records tries, not clicks.
+    if (prev && prev.picked === picked && JSON.stringify(prev.lines) === JSON.stringify(answer)) return;
+
+    const classification = picked === item.answer;
+    const journal = gradeEvent(item.event, ctx, answer);
+    setAttempts(state => ({
+      ...state,
+      [item.id]: { classification, picked, journal, lines: answer }
     }));
+    // The record is written alongside the state, never in front of it:
+    // a failed save must not stop the work on screen. The promise is kept
+    // so `post` can wait for exactly this attempt before stamping it.
+    pendingRecords.current[item.id] = recordAttempt(item, classification, picked, journal, answer);
+  }
+
+  /** Append one check to the account's history (F-15). Guests: 401, ignored. */
+  async function recordAttempt(
+    item: WorkItem,
+    classification: boolean,
+    picked: string,
+    journal: EventGrade,
+    lines: JournalLineInput[]
+  ) {
+    try {
+      const res = await fetch(`/api/companies/${companyId}/inbox-attempts`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'attempt',
+          itemId: item.id,
+          queueSeed: seed,
+          topic: item.topic,
+          picked,
+          classificationCorrect: classification,
+          grade: journal,
+          lines,
+          passed: isPassing(journal)
+        })
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as { attempt?: AttemptRow };
+      const row = data.attempt;
+      if (!row) return;
+      setAttemptHistory(prev => ({ ...prev, [item.id]: [...(prev[item.id] ?? []), row] }));
+    } catch {
+      /* best-effort: the work on screen is never held hostage to its record */
+    }
   }
 
   async function post(item: WorkItem) {
@@ -149,15 +345,51 @@ export function InboxView({
 
     setBusyId(item.id);
     try {
+      const reference = `INBX-${item.id.slice(-6).toUpperCase()}`;
       await onPostJournal({
-        reference: `INBX-${item.id.slice(-6).toUpperCase()}`,
+        reference,
         date: fiscalYearEnd,
         description: item.event.title,
         lines
       });
       setPosted(prev => ({ ...prev, [item.id]: true }));
+      // Link the record to the entry it became — but only once the check
+      // that earned it has actually been written, or the stamp would land
+      // on the previous try (or, for a guest, on nothing at all).
+      await pendingRecords.current[item.id];
+      void recordPosting(item.id, reference);
     } finally {
       setBusyId(null);
+    }
+  }
+
+  /** Stamp the posted journal's reference on the attempt that earned it. */
+  async function recordPosting(itemId: string, reference: string) {
+    for (let i = 0; i < 3; i++) {
+      try {
+        const res = await fetch(`/api/companies/${companyId}/inbox-attempts`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'posted', itemId, reference })
+        });
+        if (res.ok) {
+          const data = (await res.json()) as { attempt?: AttemptRow };
+          const row = data.attempt;
+          if (!row) return;
+          setAttemptHistory(prev => {
+            const list = prev[itemId];
+            if (!list) return prev;
+            return { ...prev, [itemId]: list.map(r => (r.id === row.id ? row : r)) };
+          });
+          return;
+        }
+        // 409 means the attempt has not landed yet — worth another try.
+        // Anything else (a guest's 401, a malformed body) never will.
+        if (res.status !== 409) return;
+      } catch {
+        /* network: retry */
+      }
+      await new Promise(resolve => setTimeout(resolve, 400));
     }
   }
 
@@ -167,6 +399,10 @@ export function InboxView({
 
   const selected = items.find(i => i.id === selectedId) ?? items[0] ?? null;
   const attempt = selected ? attempts[selected.id] : undefined;
+  /** The durable record for the open document — first try through now. */
+  const historyRows = selected
+    ? [...(attemptHistory[selected.id] ?? [])].sort((a, b) => a.attemptNo - b.attemptNo)
+    : [];
   const doc = selected ? selected.event.document(ctx) : null;
   const answerLines = selected ? numericOf(selected.id) : [];
   const totalDr = answerLines.reduce((s, l) => s + l.debit, 0);
@@ -561,6 +797,48 @@ export function InboxView({
 
               <p className="text-xs text-slate-700 leading-relaxed">{selected.event.rationale}</p>
               <p className="text-[11px] font-semibold text-slate-500">{selected.event.standard}</p>
+
+              {/* F-15 — first attempt and final attempt both stay on the
+                  record: what was picked, what was written, how it was
+                  graded, and the entry it became. */}
+              {historyRows.length > 1 && (
+                <div
+                  className="rounded-xl border border-slate-200 bg-white p-3 space-y-1.5"
+                  data-testid="inbox-history"
+                >
+                  <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                    Attempt history — first try to now
+                  </p>
+                  <ul className="space-y-1">
+                    {historyRows.map(row => (
+                      <li
+                        key={row.id}
+                        className="text-[11px] leading-snug flex flex-wrap items-center gap-x-2 gap-y-0.5"
+                      >
+                        <span className="font-bold text-slate-700">#{row.attemptNo}</span>
+                        <span
+                          className={
+                            row.classificationCorrect
+                              ? 'text-emerald-700 font-semibold'
+                              : 'text-red-700 font-semibold'
+                          }
+                        >
+                          {row.classificationCorrect
+                            ? `“${row.picked}” — right`
+                            : `“${row.picked}” — misclassified`}
+                        </span>
+                        <span className="text-slate-600">{storedStatusLabel(row.gradeJson)}</span>
+                        <span className="font-mono text-slate-500">
+                          {linesSummary(parseLines(row.linesJson)) || 'no lines'}
+                        </span>
+                        {row.postedReference && (
+                          <span className="text-emerald-700 font-bold">posted {row.postedReference}</span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </div>
           )}
 

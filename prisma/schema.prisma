@@ -29,6 +29,7 @@ model User {
   companies     CompanyScenario[]
   examAttempts  ExamAttempt[]
   studyProgress StudyProgress[]
+  workItemAttempts WorkItemAttempt[]
 }
 
 model CompanyScenario {
@@ -474,6 +475,50 @@ model StudyProgress {
   updatedAt   DateTime @updatedAt
 
   @@unique([userId, topicCode])
+}
+
+// One Work Inbox check, kept as evidence (F-15). The queue and every
+// classification used to live in component state: a reload, or pressing
+// "New queue", threw away which documents were misclassified and how many
+// tries they took. A teacher can now see the record, and so can the
+// student — first attempt and final attempt both stay readable.
+model WorkItemAttempt {
+  id                   String    @id @default(cuid())
+  userId               String
+  user                 User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // The company whose chart generated the document. The item id only
+  // encodes the queue seed, so two companies served the same seed the
+  // same slot — without this the histories would bleed into each other.
+  companyId            String
+  // Which queue served it — seed + company identify the sitting; a new
+  // queue adds rows, it never rewrites these.
+  queueSeed            Int
+  // The slot inside that queue (`inbox-<seed36>-<i>`), stable across
+  // reloads, so history can be hung back on the same document.
+  itemId               String
+  // 1 = first try, 2 = the next, … — first vs final is a query, not a
+  // guess.
+  attemptNo            Int
+  // The practice topic behind the document: lets the server place a miss
+  // in a syllabus area without rebuilding the queue.
+  topic                String
+  picked               String
+  classificationCorrect Boolean
+  // The journal as graded at Check time (EventGrade), JSON — including
+  // the feedback the student was shown.
+  gradeJson            String
+  // The lines they actually submitted, JSON — the response itself, not
+  // just whether it was right.
+  linesJson            String
+  // Whether the journal passed at Check time.
+  passed               Boolean
+  // Set when this attempt's journal was posted to the ledger: the link
+  // back from the record to the entry in the books.
+  postedReference      String?
+  createdAt            DateTime  @default(now())
+
+  @@unique([userId, companyId, itemId, attemptNo])
+  @@index([userId, queueSeed])
 }
 
 // The sign-off on the reporting pack. Opening the statements tab is not a

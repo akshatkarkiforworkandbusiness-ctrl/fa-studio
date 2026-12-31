@@ -365,3 +365,118 @@ export function buildReviewQueue(attempts: AttemptRecord[]): ReviewQueue {
     attemptsConsidered: parsed.length
   };
 }
+
+/* ------------------------------------------------------------------ *
+ * Work Inbox mistakes (F-15)
+ * ------------------------------------------------------------------ */
+
+/** A persisted Work Inbox attempt, shaped the way the queue reads it. */
+export interface WorkAttemptRecord {
+  /** Two companies served the same seed carry the same item id — the
+   * company is what keeps their histories (and their queue entries)
+   * apart. */
+  companyId: string;
+  itemId: string;
+  /** The practice topic behind the document — the way in to a syllabus area. */
+  topic: string;
+  classificationCorrect: boolean;
+  /** Whether the journal passed at Check time. */
+  passed: boolean;
+  /** Whether this attempt's journal was posted to the ledger. */
+  posted: boolean;
+  createdAt: Date;
+}
+
+export interface WorkQueueSlice {
+  /** Documents still to finish: attempted, never posted, not yet clean. */
+  due: ReviewItem[];
+  /** Documents whose work is done — clean latest attempt, or posted. */
+  proven: number;
+}
+
+/** RECEIVABLES → "Receivables": the chip for a topic no syllabus panel claims. */
+const chipLabel = (topic: string) =>
+  topic
+    .toLowerCase()
+    .split('_')
+    .map(w => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(' ');
+
+/**
+ * Work Inbox errors join the same re-test queue the paper feeds (F-15).
+ *
+ * The rule mirrors the exam's exactly: the most recent attempt decides,
+ * so a document leaves the queue once its newest try is clean — or once
+ * it has been posted, because a wrong classification cannot be re-picked
+ * after the reveal and posting is how that mistake is closed out. The
+ * area comes from the syllabus panel that owns the practice topic; a
+ * topic no panel claims still reaches the queue under its own chip
+ * rather than being dropped, because the mistake still happened.
+ */
+export function summarizeWorkAttempts(rows: WorkAttemptRecord[]): WorkQueueSlice {
+  const byItem = new Map<string, WorkAttemptRecord[]>();
+  for (const row of rows) {
+    // Company first: the same slot in two companies is two documents.
+    const key = `${row.companyId}:${row.itemId}`;
+    const list = byItem.get(key);
+    if (list) list.push(row);
+    else byItem.set(key, [row]);
+  }
+
+  const due: ReviewItem[] = [];
+  let proven = 0;
+
+  for (const [key, list] of byItem) {
+    // Rows arrive oldest first, so the last one is the latest attempt.
+    const latest = list[list.length - 1];
+    if (list.some(r => r.posted) || (latest.classificationCorrect && latest.passed)) {
+      proven += 1;
+      continue;
+    }
+    const area = SYLLABUS_AREAS.find(a => a.practiceTopic === latest.topic);
+    const timesMissed = list.filter(r => !(r.classificationCorrect && r.passed)).length;
+    due.push({
+      // The key already names the company and the queue slot, so it
+      // doubles as the queue's item id without a second prefix.
+      questionId: key,
+      topic: area?.topics[0] ?? chipLabel(latest.topic),
+      areaId: area?.id ?? `work-${latest.topic.toLowerCase()}`,
+      areaLabel: area?.label ?? chipLabel(latest.topic),
+      timesMissed,
+      lastMissedAt: latest.createdAt.toISOString()
+    });
+  }
+
+  due.sort((a, b) => b.timesMissed - a.timesMissed || a.topic.localeCompare(b.topic));
+  return { due, proven };
+}
+
+/**
+ * Merge work documents into the queue the exam tab renders: same list,
+ * same chips, same totals — one picture of what is outstanding across
+ * the paper and the inbox. `attemptsConsidered` keeps counting papers
+ * sat only; a work document is not an attempt at the paper.
+ */
+export function withWorkMistakes(queue: ReviewQueue, rows: WorkAttemptRecord[]): ReviewQueue {
+  const { due, proven } = summarizeWorkAttempts(rows);
+  if (!due.length && proven === 0) return queue;
+
+  const items = [...queue.items, ...due].sort(
+    (a, b) => b.timesMissed - a.timesMissed || a.topic.localeCompare(b.topic)
+  );
+
+  const byArea = new Map<string, { id: string; label: string; count: number }>();
+  for (const item of items) {
+    const existing = byArea.get(item.areaId);
+    if (existing) existing.count += 1;
+    else byArea.set(item.areaId, { id: item.areaId, label: item.areaLabel, count: 1 });
+  }
+
+  return {
+    ...queue,
+    items,
+    byArea: [...byArea.values()].sort((a, b) => b.count - a.count),
+    total: queue.total + due.length,
+    mastered: queue.mastered + proven
+  };
+}

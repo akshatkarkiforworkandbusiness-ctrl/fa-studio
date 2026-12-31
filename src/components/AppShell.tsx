@@ -1551,6 +1551,7 @@ export function AppShell() {
           )}
           {activeTab === 'inbox' && (
             <InboxView
+              companyId={activeCompany.id}
               accounts={activeCompany.accounts}
               ledger={ledger}
               fiscalYearEnd={activeCompany.fiscalYearEnd}

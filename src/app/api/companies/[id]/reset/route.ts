@@ -39,6 +39,12 @@ export async function POST(_req: Request, context: { params: Promise<{ id: strin
     // journals takes that pack away, so the review returns to not-started
     // rather than carrying a certificate for numbers that no longer exist.
     prisma.statementReview.deleteMany({ where: { companyId: company.id } }),
+    // The inbox's attempt history (F-15) records which entries documents
+    // became — and the entries are being deleted right here. Keeping the
+    // rows would hand back an inbox claiming postings the trial balance
+    // no longer contains. The queue itself rebuilds from its seed, so the
+    // exercise restarts rather than resuming a marked one.
+    prisma.workItemAttempt.deleteMany({ where: { companyId: company.id } }),
     prisma.companyScenario.update({
       where: { id: company.id },
       data: {

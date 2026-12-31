@@ -553,17 +553,17 @@ export function StudyExamView({ mode, topicProgress, onMarkRead, onSubmitExam, o
                 {!review.signedIn
                   ? 'Sign in to keep a review queue'
                   : review.queue.total > 0
-                    ? `${review.queue.total} question${review.queue.total === 1 ? '' : 's'} due for re-test`
+                    ? `${review.queue.total} item${review.queue.total === 1 ? '' : 's'} due for re-test`
                     : 'Nothing due for re-test'}
               </h3>
               <p className="text-xs text-slate-600 leading-relaxed mt-1 max-w-2xl">
                 {!review.signedIn
                   ? 'Your attempt history lives on your account. Without one the paper still grades, but nothing carries over — no diagnosis, no queue, nothing to re-test.'
                   : review.queue.total > 0
-                    ? 'Every question whose most recent answer was wrong. Answer it correctly once and it leaves the queue — sitting the full paper again is the re-test.'
+                    ? 'Every question or work document whose most recent attempt was wrong. Get it right once and it leaves the queue — sitting the full paper again is the re-test.'
                     : review.queue.attemptsConsidered === 0
                       ? 'Nothing attempted yet. The queue fills in after your first paper and drains as you prove yourself.'
-                      : `All ${review.queue.mastered} question${review.queue.mastered === 1 ? '' : 's'} you have attempted are currently proven. The full paper is the re-test.`}
+                      : `All ${review.queue.mastered} item${review.queue.mastered === 1 ? '' : 's'} you have attempted are currently proven. The full paper is the re-test.`}
               </p>
             </div>
           </div>

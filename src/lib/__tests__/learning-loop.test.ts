@@ -6,9 +6,11 @@ import {
   SYLLABUS_AREAS,
   areaForTopic,
   buildReviewQueue,
-  diagnoseSectionA
+  diagnoseSectionA,
+  summarizeWorkAttempts,
+  withWorkMistakes
 } from '../learning-loop';
-import type { AttemptRecord, ExamDiagnosis } from '../learning-loop';
+import type { AttemptRecord, ExamDiagnosis, WorkAttemptRecord } from '../learning-loop';
 import { IFRS_STANDARDS } from '../curriculum';
 
 /* ------------------------------------------------------------------ *
@@ -313,4 +315,113 @@ test('an out-of-order history is still read as a history', () => {
 
   assert.equal(q.total, 0, 'the newest attempt was correct and must win');
   assert.equal(q.mastered, 35);
+});
+
+/* ------------------------------------------------------------------ *
+ * Work Inbox mistakes feed the same queue (F-15)
+ * ------------------------------------------------------------------ */
+
+const workRow = (
+  itemId: string,
+  topic: string,
+  classificationCorrect: boolean,
+  passed: boolean,
+  at: string,
+  posted = false,
+  companyId = 'co-1'
+): WorkAttemptRecord => ({
+  companyId,
+  itemId,
+  topic,
+  classificationCorrect,
+  passed,
+  posted,
+  createdAt: new Date(at)
+});
+
+test('F-15: the latest attempt decides — unfinished documents are due, clean or posted ones are proven', () => {
+  const rows = [
+    // Journal fixed but never posted, and the classification was never
+    // right: still to finish, and neither try counts as clean.
+    workRow('inbox-a-0', 'INVENTORY', false, false, '2026-01-01T00:00:00.000Z'),
+    workRow('inbox-a-0', 'INVENTORY', false, true, '2026-01-02T00:00:00.000Z'),
+    // Wrong first, clean last: out of the queue — the newest try is the
+    // one that counts, exactly as on the paper.
+    workRow('inbox-a-1', 'ACCRUALS', false, false, '2026-01-01T00:00:00.000Z'),
+    workRow('inbox-a-1', 'ACCRUALS', true, true, '2026-01-02T00:00:00.000Z'),
+    // Misclassified but posted: a wrong classification cannot be re-picked
+    // after the reveal, and posting is how that mistake is closed out.
+    workRow('inbox-a-2', 'PROVISIONS', false, true, '2026-01-01T00:00:00.000Z', true),
+    // Never posted, never clean: due, with both tries counted.
+    workRow('inbox-a-3', 'ERRORS', false, false, '2026-01-01T00:00:00.000Z'),
+    workRow('inbox-a-3', 'ERRORS', false, false, '2026-01-02T00:00:00.000Z')
+  ];
+
+  const { due, proven } = summarizeWorkAttempts(rows);
+  assert.equal(due.length, 2, 'only the unfinished documents are due');
+  assert.deepEqual(due.map(d => d.questionId).sort(), ['co-1:inbox-a-0', 'co-1:inbox-a-3']);
+  assert.equal(proven, 2, 'a clean latest try and a posted one are both proven');
+
+  const a0 = due.find(d => d.questionId === 'co-1:inbox-a-0')!;
+  assert.equal(a0.timesMissed, 2, 'both tries fell short of a clean record');
+  const a3 = due.find(d => d.questionId === 'co-1:inbox-a-3')!;
+  assert.equal(a3.timesMissed, 2);
+});
+
+test('F-15: the same slot in two companies stays two documents in the queue', () => {
+  // Same seed, same slot — two different companies. Without the company
+  // in the key their histories would merge and one would grade the other.
+  const { due, proven } = summarizeWorkAttempts([
+    workRow('inbox-x-0', 'INVENTORY', true, true, '2026-01-01T00:00:00.000Z', false, 'co-a'),
+    workRow('inbox-x-0', 'ERRORS', false, false, '2026-01-01T00:00:00.000Z', false, 'co-b')
+  ]);
+
+  assert.equal(due.length, 1, 'only the unfinished company is due');
+  assert.equal(due[0].questionId, 'co-b:inbox-x-0');
+  assert.equal(proven, 1, 'the clean one in the other company is proven');
+});
+
+test('F-15: a miss lands in the syllabus area that owns the practice topic', () => {
+  const { due } = summarizeWorkAttempts([
+    workRow('inbox-b-0', 'INVENTORY', false, false, '2026-01-01T00:00:00.000Z')
+  ]);
+
+  assert.equal(due.length, 1);
+  assert.equal(due[0].areaId, 'inventory');
+  assert.equal(due[0].areaLabel, 'Inventories');
+  assert.equal(due[0].topic, 'IAS 2 Inventory');
+  assert.equal(due[0].timesMissed, 1);
+  assert.equal(due[0].lastMissedAt, '2026-01-01T00:00:00.000Z');
+});
+
+test('F-15: a topic no syllabus panel claims still reaches the queue under its own chip', () => {
+  const { due } = summarizeWorkAttempts([
+    workRow('inbox-c-0', 'RECEIVABLES', false, false, '2026-01-01T00:00:00.000Z')
+  ]);
+
+  assert.equal(due.length, 1, 'the mistake still happened — it is not dropped');
+  assert.equal(due[0].areaId, 'work-receivables');
+  assert.equal(due[0].areaLabel, 'Receivables');
+});
+
+test('F-15: work mistakes join the totals and the area chips still add up', () => {
+  const exam = buildReviewQueue([record(answersFrom(new Set()), '2026-01-01T00:00:00.000Z')]);
+  assert.equal(exam.total, 35);
+
+  const merged = withWorkMistakes(exam, [
+    workRow('inbox-d-0', 'INVENTORY', false, false, '2026-01-02T00:00:00.000Z'),
+    workRow('inbox-d-1', 'INVENTORY', true, true, '2026-01-02T00:00:00.000Z') // proven
+  ]);
+
+  assert.equal(merged.total, 36, 'one unfinished document joins the due list');
+  assert.equal(merged.mastered, exam.mastered + 1, 'the clean one counts as proven');
+  assert.equal(merged.attemptsConsidered, exam.attemptsConsidered, 'papers sat still counts papers');
+  assert.equal(merged.items.length, merged.total, 'every due item is in the list exactly once');
+  const chipTotal = merged.byArea.reduce((n, a) => n + a.count, 0);
+  assert.equal(chipTotal, merged.total, 'every due item is on exactly one chip');
+});
+
+test('F-15: with no work history the queue is untouched — same object, not a copy', () => {
+  const exam = buildReviewQueue([record(answersFrom(new Set()), '2026-01-01T00:00:00.000Z')]);
+  assert.equal(withWorkMistakes(exam, []), exam);
 });
