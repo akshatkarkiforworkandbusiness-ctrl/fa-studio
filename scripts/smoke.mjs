@@ -406,12 +406,13 @@ async function main() {
   check('backdated movement never reaches the card', (await readCompany()).movements.length, 5);
 
   // Same-day movements are allowed — the position breaks the tie, which is
-  // how goods that arrive together get onto a real stock card.
+  // how goods that arrive together get onto a real stock card. Dated after
+  // the write-down already on the card: the date policy holds either way.
   const sameA = await inv('record', {
-    date: '2025-09-01', type: 'RECEIPT', reference: 'GRN-TOGETHER-A', quantity: 10, unitCost: 10
+    date: '2025-12-20', type: 'RECEIPT', reference: 'GRN-TOGETHER-A', quantity: 10, unitCost: 10
   });
   const sameB = await inv('record', {
-    date: '2025-09-01', type: 'RECEIPT', reference: 'GRN-TOGETHER-B', quantity: 10, unitCost: 11
+    date: '2025-12-20', type: 'RECEIPT', reference: 'GRN-TOGETHER-B', quantity: 10, unitCost: 11
   });
   check('first same-day receipt posts', sameA.status, 201);
   check('second same-day receipt posts', sameB.status, 201);
@@ -426,8 +427,8 @@ async function main() {
   // posts — and neither a duplicate position nor a duplicate journal
   // reference is left behind by the pair racing for the same slot.
   const [raceA, raceB] = await Promise.all([
-    inv('record', { date: '2025-10-01', type: 'ISSUE', reference: 'SO-RACE-A', quantity: 800 }),
-    inv('record', { date: '2025-10-01', type: 'ISSUE', reference: 'SO-RACE-B', quantity: 800 })
+    inv('record', { date: '2025-12-21', type: 'ISSUE', reference: 'SO-RACE-A', quantity: 800 }),
+    inv('record', { date: '2025-12-21', type: 'ISSUE', reference: 'SO-RACE-B', quantity: 800 })
   ]);
   check('one concurrent issue wins, the other is refused',
     [raceA.status, raceB.status].sort((a, b) => a - b).join(','), '201,400');
