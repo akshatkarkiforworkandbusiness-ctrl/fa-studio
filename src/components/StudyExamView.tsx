@@ -165,6 +165,12 @@ export function StudyExamView({ mode, topicProgress, onMarkRead, onSubmitExam, o
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** What is due for re-test, loaded once so the queue is visible before starting. */
   const [review, setReview] = useState<ReviewQueuePayload | null>(null);
+  /**
+   * True until the session check answers. Pre-begin, `paper` is null by
+   * design (the bank is never fetched before the attempt opens), so the
+   * loading state cannot be derived from `paper` any more.
+   */
+  const [checkingSession, setCheckingSession] = useState(true);
   const gradeRef = useRef<(() => void) | null>(null);
   // Same indirection as `gradeRef`: the queue fetch is kicked off from an
   // effect and from Retake, and neither should re-run when the other's
@@ -320,6 +326,8 @@ export function StudyExamView({ mode, topicProgress, onMarkRead, onSubmitExam, o
         }
       } catch {
         if (!cancelled) setLoadError('Could not load the exam paper. Check the server is running, then reload.');
+      } finally {
+        if (!cancelled) setCheckingSession(false);
       }
     })();
     return () => {
@@ -518,13 +526,13 @@ export function StudyExamView({ mode, topicProgress, onMarkRead, onSubmitExam, o
         </div>
       )}
 
-      {!paper && !loadError && (
+      {checkingSession && !loadError && (
         <div className="flex items-center gap-2 p-4 rounded-2xl bg-slate-50 border border-slate-200 text-sm text-slate-600" aria-live="polite">
-          <Loader2 className="w-4 h-4 animate-spin" /> Loading exam paper…
+          <Loader2 className="w-4 h-4 animate-spin" /> Checking for an attempt in progress…
         </div>
       )}
 
-      {paper && !started && !result && review && (
+      {!started && !result && review && (
         <div
           className={`rounded-2xl border p-5 shadow-xs space-y-3 ${
             review.signedIn && review.queue.total > 0
@@ -575,7 +583,7 @@ export function StudyExamView({ mode, topicProgress, onMarkRead, onSubmitExam, o
         </div>
       )}
 
-      {paper && !started && !result && (
+      {!started && !result && (
         <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs space-y-4">
           <div className="flex items-start gap-3">
             <span className="mt-0.5 inline-flex items-center justify-center w-8 h-8 rounded-lg bg-brand-50 text-brand-700 shrink-0">
