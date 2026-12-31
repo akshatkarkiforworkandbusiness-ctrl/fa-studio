@@ -135,7 +135,7 @@ export function InboxView({
    */
   const pendingRecords = useRef<Record<string, Promise<void>>>({});
 
-  const items = useMemo(
+  const rawItems = useMemo(
     () =>
       buildWorkInbox({
         accounts,
@@ -146,6 +146,27 @@ export function InboxView({
       }),
     [accounts, seed, fiscalYearEnd, companyName]
   );
+
+  /**
+   * The queue is a pure function of the company's chart and the seed it was
+   * generated from. Every posting while signed in re-syncs the company from
+   * the server, which hands `accounts` over as a fresh array — rebuilding
+   * the very same documents. Equal queues must keep their identity: if this
+   * reference changed on every re-sync, the reset effect below would wipe
+   * the attempt, the reveal and the confirmation the student just earned
+   * every time a journal posts (the guest flow passes only because its
+   * accounts reference survives the post untouched). Only a genuinely
+   * different queue — new seed, other company, different chart content —
+   * may change the reference.
+   */
+  const queueKey = `${companyId}:${seed}:${fiscalYearEnd}:${companyName}:${rawItems.map(i => i.id).join(',')}`;
+  const stableQueue = useRef<{ key: string; items: WorkItem[] } | null>(null);
+  const items = useMemo(() => {
+    const prev = stableQueue.current;
+    if (prev && prev.key === queueKey) return prev.items;
+    stableQueue.current = { key: queueKey, items: rawItems };
+    return rawItems;
+  }, [queueKey, rawItems]);
 
   const ctx = useMemo(() => ({ accounts, ledger }), [accounts, ledger]);
 
