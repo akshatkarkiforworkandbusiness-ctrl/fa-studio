@@ -501,19 +501,62 @@ async function main() {
   const drLocked = await decide('HW-4401', 'DEFER');
   check('processed batch refuses changes', drLocked.status, 409);
 
-  // 11. Exam answers must never reach the browser.
+  // 11. The exam is a server-owned session (F-12): the server hands out
+  // the paper, remembers it, keeps answers while the attempt is live, and
+  // grades — and reveals — only what was handed out.
+  const examHeaders = { 'Content-Type': 'application/json', ...H };
+
+  // The standalone bank endpoint must still carry no marking key.
   const pq = await (await fetch(`${BASE}/api/exam/questions`)).json();
   const leaks = ['answer', 'expected', 'explanation', 'working'].filter(k => JSON.stringify(pq).includes(`"${k}"`));
   check('exam leak check', leaks.length ? `LEAK ${leaks}` : 'clean', 'clean');
 
+  const startRes = await fetch(`${BASE}/api/exam/start`, { method: 'POST', headers: H });
+  const started = await startRes.json();
+  const sess = started.session;
+  check('the server hands out the paper', startRes.status, 200);
+  check('the session carries a server deadline', !!sess?.expiresAt, 'true');
+  check('the clock opens at two hours', (sess?.remainingSeconds ?? 0) > 7100 && sess.remainingSeconds <= 7200, 'true');
+  check('one question per syllabus topic', (sess?.paper?.sectionA ?? []).length, 35);
+
+  // This is the exact payload the browser receives — no marking key on it.
+  const pLeak = ['answer', 'expected', 'explanation', 'working'].filter(k => JSON.stringify(sess?.paper ?? {}).includes(`"${k}"`));
+  check('handed-out paper carries no marking key', pLeak.length ? `LEAK ${pLeak}` : 'clean', 'clean');
+
+  // Begin pressed twice must not burn a second paper or reset the clock.
+  const beginAgain = await (await fetch(`${BASE}/api/exam/start`, { method: 'POST', headers: H })).json();
+  check('a second Begin resumes instead of restarting', beginAgain?.session?.attemptId, sess?.attemptId);
+
+  // Reload: same attempt, same paper, and a remaining time that only
+  // counts down — measured by the server, never by the tab.
+  const resumed = await (await fetch(`${BASE}/api/exam/session`, { headers: H })).json();
+  check('a reload resumes the same attempt', resumed?.session?.attemptId, sess?.attemptId);
+  check('resume hands back the same paper', JSON.stringify(resumed?.session?.paper?.sectionA ?? []), JSON.stringify(sess?.paper?.sectionA ?? []));
+  check('resume keeps the remaining time', (resumed?.session?.remainingSeconds ?? 0) <= (sess?.remainingSeconds ?? 0), 'true');
+
+  // Answers typed while the attempt is live are saved server-side and
+  // come back on reload — that is what makes resume worth having.
+  const firstQ = sess.paper.sectionA[0];
+  const saveRes = await fetch(`${BASE}/api/exam/answer`, {
+    method: 'POST', headers: examHeaders,
+    body: JSON.stringify({ answersA: { [firstQ.id]: 0 }, answersB: {} })
+  });
+  check('answers are saved while the attempt is live', saveRes.status, 200);
+  const afterSave = await (await fetch(`${BASE}/api/exam/session`, { headers: H })).json();
+  check('saved answers survive a reload', afterSave?.session?.savedAnswers?.answersA?.[firstQ.id], 0);
+
   const subRes = await fetch(`${BASE}/api/exam/submit`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json', ...H },
-    body: JSON.stringify({ answersA: { Q1: 1 }, answersB: {} })
+    method: 'POST', headers: examHeaders,
+    body: JSON.stringify({ answersA: { [firstQ.id]: 0 }, answersB: {}, paperIds: sess.paper.sectionA.map(q => q.id) })
   });
   const sub = await subRes.json();
   check('exam submit solutions', !!sub.solutions, 'true');
+  check('solutions cover exactly the paper', (sub.solutions?.sectionA ?? []).length, 35);
   // Signed in, so the attempt is stored — it is what the re-test queue reads.
   check('exam submit attempt saved', !!sub.attempt, 'true');
+  // One answered question is worth either 0 or 2: the mark comes from the
+  // handed-out paper alone, not from anywhere else in the bank.
+  check('marks come from the paper alone', sub.sectionAScore === 0 || sub.sectionAScore === 2, 'true');
 
   // The diagnosis aggregates Section A by area. It must account for every
   // question on the paper and must not carry a marking key.
@@ -531,6 +574,19 @@ async function main() {
   check('review queue signed in', rq.signedIn, 'true');
   check('review queue saw the attempt', rq.queue?.attemptsConsidered, 1);
   check('review queue partitions what was answered', (rq.queue?.total ?? 0) + (rq.queue?.mastered ?? 0), 1);
+
+  // Once the attempt is closed the write window is shut: answers are
+  // refused and the paper cannot be handed in a second time.
+  const lateSave = await fetch(`${BASE}/api/exam/answer`, {
+    method: 'POST', headers: examHeaders,
+    body: JSON.stringify({ answersA: { [firstQ.id]: 1 }, answersB: {} })
+  });
+  check('answers after the attempt closes are refused', lateSave.status, 409);
+  const twice = await fetch(`${BASE}/api/exam/submit`, {
+    method: 'POST', headers: examHeaders,
+    body: JSON.stringify({ answersA: {}, answersB: {}, paperIds: sess.paper.sectionA.map(q => q.id) })
+  });
+  check('a closed attempt cannot be submitted again', twice.status, 400);
 
   // 12. Posting is atomic: a document never exists without its journal,
   // and a bank line settles exactly once.

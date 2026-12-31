@@ -19,6 +19,7 @@ import { JURISDICTION_NOTES } from '../curriculum';
 import { INTERNSHIP_MISSIONS } from '../internship-missions';
 import {
   ACCA_EXAM_SECTION_A,
+  SECTION_A_TOPICS,
   ACCA_EXAM_SECTION_B,
   EXAM_MAX_SCORE,
   SECTION_B_GROUPS,
@@ -434,7 +435,15 @@ test('All 3 missions define 6 ordered close steps with balanced Back-on-Track jo
  * ------------------------------------------------------------------ */
 
 test('Section A has 35 two-mark objective test questions', () => {
-  assert.equal(ACCA_EXAM_SECTION_A.length, 35, 'Study guide: Section A contains 35 two-mark OTQs');
+  // The paper is one question per syllabus topic — 35 OTQs — drawn from a
+  // bank that carries a second question behind every topic, so a retake
+  // is a different paper with identical coverage (F-12).
+  assert.equal(SECTION_A_TOPICS.length, 35, 'Study guide: Section A contains 35 two-mark OTQs');
+  assert.equal(
+    ACCA_EXAM_SECTION_A.length,
+    SECTION_A_TOPICS.length * 2,
+    'every topic needs an unseen alternative behind it'
+  );
 
   const ids = new Set<string>();
   for (const q of ACCA_EXAM_SECTION_A) {
@@ -477,7 +486,9 @@ test('Section B is two 15-mark multi-task questions', () => {
 });
 
 test('The paper totals 100 marks, matching the ACCA FA CBE', () => {
-  const sectionA = ACCA_EXAM_SECTION_A.length * 2;
+  // Marks are a property of the paper — one question per topic — not of
+  // how many questions the bank happens to hold.
+  const sectionA = SECTION_A_TOPICS.length * 2;
   const sectionB = ACCA_EXAM_SECTION_B.reduce((a, t) => a + t.marks, 0);
 
   assert.equal(sectionA, 70, 'Section A must be 70 marks (35 × 2)');

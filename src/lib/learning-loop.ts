@@ -78,7 +78,7 @@ export const SYLLABUS_AREAS: SyllabusArea[] = [
     chapter: 'Ch. 9 & 11 · Depreciation, disposals and intangibles',
     standardCode: 'IAS 16',
     practiceTopic: 'NON_CURRENT_ASSETS',
-    topics: ['IAS 16 Depreciation', 'IAS 16 Disposals', 'IAS 38 Intangibles']
+    topics: ['IAS 16 Depreciation', 'IAS 16 Straight-Line', 'IAS 16 Disposals', 'IAS 38 Intangibles']
   },
   {
     id: 'provisions',
@@ -86,7 +86,7 @@ export const SYLLABUS_AREAS: SyllabusArea[] = [
     chapter: 'Ch. 12 · Recognition, measurement and disclosure',
     standardCode: 'IAS 37',
     practiceTopic: 'PROVISIONS',
-    topics: ['IAS 37 Provisions']
+    topics: ['IAS 37 Provisions', 'IAS 37 Recognition']
   },
   {
     id: 'cash-flow',
@@ -124,9 +124,11 @@ export const SYLLABUS_AREAS: SyllabusArea[] = [
     practiceTopic: 'ERRORS',
     topics: [
       'Bank Reconciliation',
+      'Bank Rec — Statement Balance',
       'Errors — Cash Book',
       'Errors of Principle',
-      'Suspense Accounts'
+      'Suspense Accounts',
+      'Trial Balance Difference'
     ]
   }
 ];
@@ -182,12 +184,22 @@ const verdictFor = (percent: number): Verdict =>
  * so a student who runs out of time sees their real coverage rather than a
  * diagnosis that quietly ignores the questions they never reached.
  */
-export function diagnoseSectionA(answers: Record<string, number>): ExamDiagnosis {
+export function diagnoseSectionA(
+  answers: Record<string, number>,
+  paperIds?: readonly string[]
+): ExamDiagnosis {
   const buckets = new Map<string, { correct: number; total: number; missed: string[] }>();
   for (const area of SYLLABUS_AREAS) buckets.set(area.id, { correct: 0, total: 0, missed: [] });
 
+  // The paper defines the attempt: questions not handed out are outside
+  // this diagnosis entirely, not unanswered failures. Without this, a
+  // retake drawn from a larger bank would report unseen questions as
+  // topics the student got wrong.
+  const paper = paperIds ? new Set(paperIds) : null;
+
   let answered = 0;
   for (const q of ACCA_EXAM_SECTION_A) {
+    if (paper && !paper.has(q.id)) continue;
     const area = AREA_BY_TOPIC.get(q.topic);
     // Unmapped topics are impossible if the coverage test passes; skipping
     // rather than throwing keeps a diagnosis from taking down a submission.

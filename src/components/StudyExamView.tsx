@@ -42,6 +42,26 @@ interface ExamPaper {
   passMark: number;
 }
 
+/** What `/api/exam/session` and `/api/exam/start` hand back (F-12). */
+interface ExamSessionState {
+  attemptId: string | null;
+  startAt: string;
+  expiresAt: string;
+  /** Server-measured. The countdown is re-anchored on this, not on the tab. */
+  remainingSeconds: number;
+  paper: ExamPaper;
+  savedAnswers: {
+    answersA?: Record<string, number>;
+    answersB?: Record<string, number | string>;
+  };
+}
+
+interface ExamSessionResponse {
+  signedIn: boolean;
+  session: ExamSessionState | null;
+  expiredAttempt: { id: string; totalScore: number; maxScore: number } | null;
+}
+
 interface ExamSolution {
   sectionA: Array<{ id: string; answer: number; explanation: string }>;
   sectionB: Array<{ id: string; expected: number; working: string }>;
@@ -85,7 +105,8 @@ interface StudyExamViewProps {
   onMarkRead: (code: string) => Promise<void>;
   onSubmitExam: (
     answersA: Record<string, number>,
-    answersB: Record<string, string>
+    answersB: Record<string, string>,
+    paperIds: string[]
   ) => Promise<ExamResult>;
   /** Practise half of the loop: open the Journal Lab on a specific topic. */
   onPracticeTopic?: (topic: PracticeTopic) => void;
@@ -134,6 +155,14 @@ export function StudyExamView({ mode, topicProgress, onMarkRead, onSubmitExam, o
   const [started, setStarted] = useState(false);
   const [timeLeft, setTimeLeft] = useState(EXAM_DURATION_SECONDS);
   const [expired, setExpired] = useState(false);
+  /** Whether the server knows this student — decides if answers are saved. */
+  const [signedIn, setSignedIn] = useState<boolean | null>(null);
+  /** The attempt row the server opened; null for a guest's ephemeral paper. */
+  const [attemptId, setAttemptId] = useState<string | null>(null);
+  /** Shown when an attempt timed out while the tab was closed. */
+  const [notice, setNotice] = useState<string | null>(null);
+  /** Debounce handle for autosaving answers to the open attempt. */
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** What is due for re-test, loaded once so the queue is visible before starting. */
   const [review, setReview] = useState<ReviewQueuePayload | null>(null);
   const gradeRef = useRef<(() => void) | null>(null);
@@ -149,7 +178,10 @@ export function StudyExamView({ mode, topicProgress, onMarkRead, onSubmitExam, o
   async function grade() {
     setSubmitting(true);
     try {
-      const res = await onSubmitExam(answersA, answersB);
+      // The paper ids say which questions this attempt actually sat — a
+      // guest needs them to be graded (no row stores them), and a signed
+      // in attempt grades against the server's copy regardless.
+      const res = await onSubmitExam(answersA, answersB, (paper?.sectionA ?? []).map(q => q.id));
       setResult(res);
     } finally {
       setSubmitting(false);
@@ -157,6 +189,61 @@ export function StudyExamView({ mode, topicProgress, onMarkRead, onSubmitExam, o
   }
 
   gradeRef.current = grade;
+
+  /**
+   * Begin — or Retake: the server draws a paper, opens the clock and
+   * remembers both. A live attempt is resumed by the server rather than
+   * restarted, so double-pressing Begin cannot burn two papers.
+   */
+  async function beginExam() {
+    setLoadError(null);
+    try {
+      const res = await fetch('/api/exam/start', { method: 'POST' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = (await res.json()) as ExamSessionResponse;
+      if (!data.session) throw new Error('The server handed out no paper.');
+      setSignedIn(data.signedIn);
+      setPaper(data.session.paper);
+      setAttemptId(data.session.attemptId);
+      setTimeLeft(data.session.remainingSeconds);
+      if (data.expiredAttempt) {
+        setNotice(
+          `Your previous attempt ran out of time and was marked as it stood: ${data.expiredAttempt.totalScore}/${data.expiredAttempt.maxScore}.`
+        );
+      }
+      setStarted(true);
+    } catch {
+      setLoadError('Could not start the exam. Check the server is running, then reload.');
+    }
+  }
+
+  /**
+   * Autosave, debounced: answers reach the server while the attempt is
+   * live so a reload can restore them. The response carries the server's
+   * remaining time, which re-anchors the local countdown — drift can only
+   * ever return to the truth, never travel away from it. A 409 means the
+   * deadline passed mid-sentence; the local clock then hands in whatever
+   * the server already holds.
+   */
+  function queueSave(nextA: Record<string, number>, nextB: Record<string, string>) {
+    if (!signedIn || !attemptId) return;
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = setTimeout(async () => {
+      try {
+        const res = await fetch('/api/exam/answer', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ answersA: nextA, answersB: nextB })
+        });
+        if (res.ok) {
+          const data = (await res.json()) as { remainingSeconds?: number };
+          if (typeof data.remainingSeconds === 'number') setTimeLeft(data.remainingSeconds);
+        }
+      } catch {
+        /* offline: the tab keeps the answers and the next change retries */
+      }
+    }, 600);
+  }
 
   // The queue needs the marking key to know what was wrong, so it comes from
   // the server. A guest gets `signedIn: false` and is told to sign in rather
@@ -199,23 +286,45 @@ export function StudyExamView({ mode, topicProgress, onMarkRead, onSubmitExam, o
     gradeRef.current?.();
   }, [expired, result, submitting]);
 
-  // The question bank lives server-side; only the stripped copy (no answers,
-  // no worked solutions) is fetched here.
+  // On arrival: ask the server whether an attempt is already open (F-12).
+  // If one is, it is resumed exactly as it was left — same paper, same
+  // answers, the same remaining time off the server's clock. The full bank
+  // is deliberately never fetched: a retake must not be able to read the
+  // whole question pool before sitting it.
   useEffect(() => {
     if (mode !== 'exam') return;
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch('/api/exam/questions', { cache: 'no-store' });
+        const res = await fetch('/api/exam/session', { cache: 'no-store' });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = (await res.json()) as ExamPaper;
-        if (!cancelled) setPaper(data);
+        const data = (await res.json()) as ExamSessionResponse;
+        if (cancelled) return;
+        setSignedIn(data.signedIn);
+        if (data.expiredAttempt) {
+          setNotice(
+            `Your previous attempt ran out of time and was marked as it stood: ${data.expiredAttempt.totalScore}/${data.expiredAttempt.maxScore}.`
+          );
+        }
+        if (data.session) {
+          setPaper(data.session.paper);
+          setAnswersA(data.session.savedAnswers.answersA ?? {});
+          setAnswersB(
+            Object.fromEntries(
+              Object.entries(data.session.savedAnswers.answersB ?? {}).map(([id, v]) => [id, String(v)])
+            )
+          );
+          setTimeLeft(data.session.remainingSeconds);
+          setAttemptId(data.session.attemptId);
+          setStarted(true);
+        }
       } catch {
         if (!cancelled) setLoadError('Could not load the exam paper. Check the server is running, then reload.');
       }
     })();
     return () => {
       cancelled = true;
+      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     };
   }, [mode]);
 
@@ -477,7 +586,9 @@ export function StudyExamView({ mode, topicProgress, onMarkRead, onSubmitExam, o
               <p className="text-xs text-slate-600 leading-relaxed mt-1 max-w-2xl">
                 The clock starts when you press begin, and at zero the paper submits itself with
                 whatever has been answered. Nothing is graded until then, so taking a break between
-                questions costs time but not marks.
+                questions costs time but not marks. The attempt lives on the server: reload or come
+                back later and it picks up with the same paper, the same answers and the same
+                remaining time.
               </p>
             </div>
           </div>
@@ -498,10 +609,26 @@ export function StudyExamView({ mode, topicProgress, onMarkRead, onSubmitExam, o
 
           <button
             type="button"
-            onClick={() => setStarted(true)}
+            onClick={() => void beginExam()}
             className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-brand-700 hover:bg-brand-800 text-white text-sm font-semibold shadow-xs"
           >
             Begin — the clock starts now
+          </button>
+        </div>
+      )}
+
+      {notice && (
+        <div
+          role="status"
+          className="p-4 rounded-2xl bg-sky-50 border border-sky-200 text-sm text-sky-900 flex flex-wrap items-center justify-between gap-3"
+        >
+          <span>{notice}</span>
+          <button
+            type="button"
+            onClick={() => setNotice(null)}
+            className="text-xs font-semibold px-2.5 py-1 rounded-lg bg-white border border-sky-200 hover:border-sky-400"
+          >
+            Dismiss
           </button>
         </div>
       )}
@@ -521,7 +648,7 @@ export function StudyExamView({ mode, topicProgress, onMarkRead, onSubmitExam, o
               <p className="text-xs">Total: {result.totalScore}/{result.maxScore} ({Math.round((result.totalScore / result.maxScore) * 100)}%) · Sec A: {result.sectionAScore}/70 · Sec B: {result.sectionBScore}/30</p>
             </div>
           </div>
-          <button type="button" onClick={() => { setResult(null); setAnswersA({}); setAnswersB({}); setStarted(false); setTimeLeft(EXAM_DURATION_SECONDS); setExpired(false); autoSubmittedRef.current = false; reviewRef.current?.(); }} className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-xs font-semibold text-slate-800">Retake</button>
+          <button type="button" onClick={() => { setResult(null); setAnswersA({}); setAnswersB({}); setExpired(false); setNotice(null); autoSubmittedRef.current = false; reviewRef.current?.(); void beginExam(); }} className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-xs font-semibold text-slate-800">Retake</button>
         </div>
       )}
 
@@ -657,7 +784,7 @@ export function StudyExamView({ mode, topicProgress, onMarkRead, onSubmitExam, o
                     else if (chosen) cls = 'border-rose-500 bg-rose-50 text-rose-900';
                   }
                   return (
-                    <button key={oIdx} type="button" onClick={() => !result && !expired && setAnswersA(p => ({ ...p, [q.id]: oIdx }))} className={`text-left px-3.5 py-2.5 rounded-xl border text-xs ${cls}`}>
+                    <button key={oIdx} type="button" onClick={() => { if (result || expired) return; const next = { ...answersA, [q.id]: oIdx }; setAnswersA(next); queueSave(next, answersB); }} className={`text-left px-3.5 py-2.5 rounded-xl border text-xs ${cls}`}>
                       <strong className="mr-1.5">{String.fromCharCode(65 + oIdx)}.</strong>{opt}
                     </button>
                   );
@@ -693,7 +820,7 @@ export function StudyExamView({ mode, topicProgress, onMarkRead, onSubmitExam, o
                           id={`mtq-${t.id}`}
                           type="number"
                           value={answersB[t.id] || ''}
-                          onChange={e => setAnswersB(p => ({ ...p, [t.id]: e.target.value }))}
+                          onChange={e => { const next = { ...answersB, [t.id]: e.target.value }; setAnswersB(next); queueSave(answersA, next); }}
                           disabled={!!result || expired}
                           placeholder="Amount ($)"
                           className="w-36 px-3 py-1.5 rounded-xl border border-slate-300 text-xs text-right tabular-nums disabled:bg-slate-100 disabled:text-slate-500"

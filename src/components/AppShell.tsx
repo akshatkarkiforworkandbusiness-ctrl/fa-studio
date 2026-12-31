@@ -1362,13 +1362,19 @@ export function AppShell() {
     }
   }
 
-  async function handleSubmitExam(answersA: Record<string, number>, answersB: Record<string, string>) {
+  async function handleSubmitExam(
+    answersA: Record<string, number>,
+    answersB: Record<string, string>,
+    paperIds: string[]
+  ) {
     // Always graded server-side. The previous fallback graded in the browser,
     // which meant a failed request silently produced a locally-forged score.
+    // `paperIds` tells a server with no attempt row (guest) which paper was
+    // actually sat; a signed-in attempt grades the paper the server drew.
     const res = await fetch('/api/exam/submit', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ answersA, answersB })
+      body: JSON.stringify({ answersA, answersB, paperIds })
     });
     if (!res.ok) {
       const data = await res.json().catch(() => null);

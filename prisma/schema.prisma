@@ -439,12 +439,22 @@ model ExamAttempt {
   id           String   @id @default(cuid())
   userId       String
   user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  sectionAScore Int
-  sectionBScore Int
-  totalScore   Int
+  // F-12 — the session the server owns. When the paper was handed out,
+  // when the clock runs out, which questions are on it, and what has been
+  // answered so far. The browser renders this; it never decides it.
+  // IN_PROGRESS | SUBMITTED | EXPIRED (legacy rows default to SUBMITTED:
+  // they were graded submissions).
+  status       String   @default("SUBMITTED")
+  startAt      DateTime @default(now())
+  expiresAt    DateTime?
+  paperIds     Json?
+  savedAnswers Json?
+  sectionAScore Int     @default(0)
+  sectionBScore Int     @default(0)
+  totalScore   Int      @default(0)
   maxScore     Int      @default(100)
-  passed       Boolean
-  answersJson  String
+  passed       Boolean  @default(false)
+  answersJson  String   @default("{}")
   createdAt    DateTime @default(now())
 }
 

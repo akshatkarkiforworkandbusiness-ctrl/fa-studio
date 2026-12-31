@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { ACCA_EXAM_SECTION_A } from '../exam-bank';
+import { ACCA_EXAM_SECTION_A, SECTION_A_TOPICS } from '../exam-bank';
 import {
   SYLLABUS_AREAS,
   areaForTopic,
@@ -15,19 +15,29 @@ import { IFRS_STANDARDS } from '../curriculum';
  * Fixtures
  * ------------------------------------------------------------------ */
 
-/** Answers for the whole paper: right on `correctIds`, wrong everywhere else. */
+/**
+ * The paper, not the bank: every attempt is one question per syllabus
+ * topic, and that drawn set is what a diagnosis grades (F-12). The first
+ * question of each topic in bank order keeps the fixture deterministic
+ * while still being a real paper.
+ */
+const PAPER = SECTION_A_TOPICS.map(topic => ACCA_EXAM_SECTION_A.find(q => q.topic === topic)!);
+const PAPER_IDS = new Set(PAPER.map(q => q.id));
+
+/** Answers for the paper: right on `correctIds`, wrong everywhere else. */
 const answersFrom = (correctIds: Set<string>): Record<string, number> => {
   const out: Record<string, number> = {};
-  for (const q of ACCA_EXAM_SECTION_A) {
+  for (const q of PAPER) {
     out[q.id] = correctIds.has(q.id) ? q.answer : q.answer === 0 ? 1 : 0;
   }
   return out;
 };
 
-const ALL_IDS = new Set(ACCA_EXAM_SECTION_A.map(q => q.id));
-
 const idsInArea = (areaId: string): string[] =>
-  ACCA_EXAM_SECTION_A.filter(q => areaForTopic(q.topic)?.id === areaId).map(q => q.id);
+  PAPER.filter(q => areaForTopic(q.topic)?.id === areaId).map(q => q.id);
+
+/** The same paper as the plain id list the diagnosis takes. */
+const PAPER_ID_LIST: string[] = [...PAPER_IDS];
 
 const record = (answers: Record<string, number>, at: string): AttemptRecord => ({
   answersJson: JSON.stringify({ answersA: answers }),
@@ -98,7 +108,7 @@ test('every area offers a next step', () => {
  * ------------------------------------------------------------------ */
 
 test('a clean paper comes back fully secure with nothing prioritised', () => {
-  const d = diagnoseSectionA(answersFrom(ALL_IDS));
+  const d = diagnoseSectionA(answersFrom(PAPER_IDS), PAPER_ID_LIST);
 
   assert.equal(d.answered, 35);
   assert.equal(d.secureCount, SYLLABUS_AREAS.length);
@@ -112,7 +122,7 @@ test('a clean paper comes back fully secure with nothing prioritised', () => {
 });
 
 test('a paper answered entirely wrongly marks every area weak', () => {
-  const d = diagnoseSectionA(answersFrom(new Set()));
+  const d = diagnoseSectionA(answersFrom(new Set()), PAPER_ID_LIST);
 
   assert.equal(d.answered, 35);
   assert.equal(d.secureCount, 0);
@@ -133,7 +143,7 @@ test('verdicts follow the documented rule at every achievable score', () => {
     assert.ok(ids.length > 0, `${area.id} has no questions`);
 
     for (let n = 0; n <= ids.length; n++) {
-      const diagnosis = diagnoseSectionA(answersFrom(new Set(ids.slice(0, n))));
+      const diagnosis = diagnoseSectionA(answersFrom(new Set(ids.slice(0, n))), PAPER_ID_LIST);
       const got = areaOf(diagnosis, area.id);
       const percent = Math.round((n / ids.length) * 100);
       const expected = percent >= 75 ? 'SECURE' : percent >= 40 ? 'NEEDS_WORK' : 'WEAK';
@@ -155,12 +165,12 @@ test('verdicts follow the documented rule at every achievable score', () => {
 });
 
 test('areas are reported weakest first and counts add up', () => {
-  const firstTen = new Set(ACCA_EXAM_SECTION_A.slice(0, 10).map(q => q.id));
-  const d = diagnoseSectionA(answersFrom(firstTen));
+  const firstTen = new Set(PAPER.slice(0, 10).map(q => q.id));
+  const d = diagnoseSectionA(answersFrom(firstTen), PAPER_ID_LIST);
 
   assert.equal(d.answered, 35);
   assert.equal(d.areas.reduce((sum, a) => sum + a.correct, 0), 10);
-  assert.equal(d.areas.reduce((sum, a) => sum + a.total, 0), ACCA_EXAM_SECTION_A.length);
+  assert.equal(d.areas.reduce((sum, a) => sum + a.total, 0), PAPER.length);
 
   for (let i = 1; i < d.areas.length; i++) {
     assert.ok(
@@ -175,18 +185,18 @@ test('areas are reported weakest first and counts add up', () => {
 });
 
 test('unanswered questions count against the area but not against coverage', () => {
-  const d = diagnoseSectionA({});
+  const d = diagnoseSectionA({}, PAPER_ID_LIST);
 
   assert.equal(d.answered, 0, 'nothing was attempted');
   assert.equal(d.secureCount, 0);
   for (const area of d.areas) {
     assert.equal(area.percent, 0, `${area.id} should score 0 when unanswered`);
-    assert.equal(area.total, ACCA_EXAM_SECTION_A.filter(q => areaForTopic(q.topic)?.id === area.id).length);
+    assert.equal(area.total, PAPER.filter(q => areaForTopic(q.topic)?.id === area.id).length);
   }
 });
 
 test('the diagnosis exposes aggregates only — never a marking key', () => {
-  const json = JSON.stringify(diagnoseSectionA(answersFrom(new Set())));
+  const json = JSON.stringify(diagnoseSectionA(answersFrom(new Set()), PAPER_ID_LIST));
   for (const forbidden of ['"answer"', '"explanation"', '"expected"', '"working"', '"options"']) {
     assert.ok(!json.includes(forbidden), `diagnosis leaked ${forbidden}`);
   }
@@ -208,7 +218,7 @@ test('a student with no attempts gets an empty queue', () => {
 test('getting a question right after getting it wrong clears it from the queue', () => {
   const q = buildReviewQueue([
     record(answersFrom(new Set()), '2026-01-01T00:00:00.000Z'),
-    record(answersFrom(ALL_IDS), '2026-01-08T00:00:00.000Z')
+    record(answersFrom(PAPER_IDS), '2026-01-08T00:00:00.000Z')
   ]);
 
   assert.equal(q.total, 0, 'the most recent answer was right, so nothing is due');
@@ -218,7 +228,7 @@ test('getting a question right after getting it wrong clears it from the queue',
 
 test('missing a question you previously passed puts it back in the queue', () => {
   const q = buildReviewQueue([
-    record(answersFrom(ALL_IDS), '2026-01-01T00:00:00.000Z'),
+    record(answersFrom(PAPER_IDS), '2026-01-01T00:00:00.000Z'),
     record(answersFrom(new Set()), '2026-01-08T00:00:00.000Z')
   ]);
 
@@ -234,7 +244,7 @@ test('missing a question you previously passed puts it back in the queue', () =>
 test('leaving a question blank is not evidence about it', () => {
   const q = buildReviewQueue([
     { answersJson: JSON.stringify({ answersA: {} }), createdAt: '2026-01-01T00:00:00.000Z' },
-    record(answersFrom(ALL_IDS), '2026-01-08T00:00:00.000Z')
+    record(answersFrom(PAPER_IDS), '2026-01-08T00:00:00.000Z')
   ]);
 
   assert.equal(q.total, 0, 'a blank followed by a correct answer is proven');
@@ -243,8 +253,8 @@ test('leaving a question blank is not evidence about it', () => {
 });
 
 test('the most recent attempt wins while misses accumulate', () => {
-  const allButOne = new Set(ACCA_EXAM_SECTION_A.slice(0, 34).map(q => q.id));
-  const survivor = ACCA_EXAM_SECTION_A[34];
+  const allButOne = new Set(PAPER.slice(0, 34).map(q => q.id));
+  const survivor = PAPER[34];
 
   const q = buildReviewQueue([
     record(answersFrom(new Set()), '2026-01-01T00:00:00.000Z'), // wrong on all 35
@@ -277,7 +287,7 @@ test('the queue is ordered most-missed first and grouped by area', () => {
   assert.equal(
     q.byArea.reduce((sum, a) => sum + a.count, 0),
     SYLLABUS_AREAS.reduce((sum, area) => {
-      return sum + ACCA_EXAM_SECTION_A.filter(x => areaForTopic(x.topic)?.id === area.id).length;
+      return sum + PAPER.filter(x => areaForTopic(x.topic)?.id === area.id).length;
     }, 0)
   );
 });
@@ -297,7 +307,7 @@ test('an out-of-order history is still read as a history', () => {
   // The API returns newest first; the queue must sort it back into sequence
   // or "latest answer" would be computed from the oldest attempt.
   const q = buildReviewQueue([
-    record(answersFrom(ALL_IDS), '2026-01-08T00:00:00.000Z'), // newest first, as served
+    record(answersFrom(PAPER_IDS), '2026-01-08T00:00:00.000Z'), // newest first, as served
     record(answersFrom(new Set()), '2026-01-01T00:00:00.000Z')
   ]);
 
