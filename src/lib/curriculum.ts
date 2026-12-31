@@ -1,3 +1,5 @@
+import type { PracticeTopic } from './practice-lab';
+
 export interface StandardRef {
   code: string;
   title: string;
@@ -9,6 +11,15 @@ export interface StandardRef {
   url: string;
   extraUrl?: string;
   extraLabel?: string;
+  /**
+   * The Journal Lab topics this standard is mastered against — the
+   * simulation where its accounting actually happens. Mastery is earned by
+   * doing the work in the lab, never by clicking the card: a standard
+   * without a faithful simulation here (cash flow, consolidation) is
+   * assessed by the exam instead and says so, rather than being handed a
+   * badge the product never saw anyone earn.
+   */
+  practiceTopics?: PracticeTopic[];
 }
 
 export const IFRS_STANDARDS: StandardRef[] = [
@@ -20,6 +31,7 @@ export const IFRS_STANDARDS: StandardRef[] = [
     summary: 'Issued April 2024 and effective 1 January 2027 (replaces IAS 1). Requires defined Operating, Investing, and Financing categories in the Statement of Profit or Loss, mandatory Operating Profit subtotal, and MPM disclosures.',
     practicalTip: 'Map your Chart of Accounts into Operating, Investing, and Financing buckets early so comparative reporting is seamless.',
     examTip: 'IFRS 18 changes presentation and disclosure—not how profit or assets are measured. Toggle the IFRS 18 view in Financial Statements!',
+    practiceTopics: ['MIXED'],
     url: 'https://www.ifrs.org/issued-standards/list-of-standards/ifrs-18-presentation-and-disclosure-in-financial-statements/',
     extraUrl: 'https://www.accaglobal.com/gb/en/student/exam-support-resources/fundamentals-exams-study-resources/f7/technical-articles/ifrs-18.html',
     extraLabel: 'ACCA IFRS 18 Technical Article'
@@ -32,6 +44,7 @@ export const IFRS_STANDARDS: StandardRef[] = [
     summary: 'Measure inventory at the lower of Cost and Net Realisable Value (NRV). Permitted cost formulas are FIFO and Weighted Average Cost; LIFO is prohibited.',
     practicalTip: 'Review slow-moving or damaged SKUs line-by-line at stocktake rather than in aggregate to capture NRV write-downs.',
     examTip: 'Include carriage inwards in inventory cost; expense carriage outwards as a distribution cost.',
+    practiceTopics: ['INVENTORY'],
     url: 'https://www.ifrs.org/issued-standards/list-of-standards/ias-2-inventories/'
   },
   {
@@ -42,6 +55,7 @@ export const IFRS_STANDARDS: StandardRef[] = [
     summary: 'Capitalise purchase price plus directly attributable costs (delivery, installation, testing). Depreciate systematically over useful life using Straight-Line or Reducing Balance.',
     practicalTip: 'Maintain a Fixed Asset Register linking each asset tag to cost, accumulated depreciation, useful life, and carrying amount.',
     examTip: 'Revaluation surpluses go to Other Comprehensive Income (Equity), not Profit or Loss.',
+    practiceTopics: ['NON_CURRENT_ASSETS'],
     url: 'https://www.ifrs.org/issued-standards/list-of-standards/ias-16-property-plant-and-equipment/'
   },
   {
@@ -52,6 +66,7 @@ export const IFRS_STANDARDS: StandardRef[] = [
     summary: 'Expense all research costs as incurred. Capitalise development costs once all 6 technical & commercial feasibility criteria are met, then amortise over useful life.',
     practicalTip: 'In SaaS companies, track sprint hours separately for research vs. capitalisable product development.',
     examTip: 'Internally generated goodwill and brands are never capitalised.',
+    practiceTopics: ['NON_CURRENT_ASSETS'],
     url: 'https://www.ifrs.org/issued-standards/list-of-standards/ias-38-intangible-assets/'
   },
   {
@@ -62,6 +77,7 @@ export const IFRS_STANDARDS: StandardRef[] = [
     summary: 'Five-step model: identify contract, identify performance obligations, determine transaction price, allocate price, and recognise revenue as control transfers.',
     practicalTip: 'For annual SaaS subscriptions paid upfront, record Deferred Revenue (Contract Liability) and release 1/12th monthly.',
     examTip: 'Always exclude sales tax collected on behalf of tax authorities from revenue.',
+    practiceTopics: ['REVENUE'],
     url: 'https://www.ifrs.org/issued-standards/list-of-standards/ifrs-15-revenue-from-contracts-with-customers/'
   },
   {
@@ -82,6 +98,7 @@ export const IFRS_STANDARDS: StandardRef[] = [
     summary: 'Recognise a provision when there is a present obligation from a past event, a probable outflow (>50%), and a reliable estimate. Disclose as a contingent liability any possible obligation, or a present obligation that is not probable (≤50%).',
     practicalTip: 'Review warranty claim rates and legal letters each quarter to update best estimates.',
     examTip: 'Never recognise contingent assets unless virtually certain.',
+    practiceTopics: ['PROVISIONS'],
     url: 'https://www.ifrs.org/issued-standards/list-of-standards/ias-37-provisions-contingent-liabilities-and-contingent-assets/'
   },
   {
@@ -92,6 +109,7 @@ export const IFRS_STANDARDS: StandardRef[] = [
     summary: 'Adjusting events confirm conditions existing at the reporting date (e.g., customer insolvency); non-adjusting events arise afterwards and are disclosed if material.',
     practicalTip: 'Maintain a post-balance-sheet review log until the Board authorises financial statements for issue.',
     examTip: 'Dividends proposed after year-end are non-adjusting events.',
+    practiceTopics: ['ACCRUALS'],
     url: 'https://www.ifrs.org/issued-standards/list-of-standards/ias-10-events-after-the-reporting-period/'
   },
   {

@@ -23,6 +23,7 @@ import type {
   FinancialStatements,
   JournalLineInput
 } from '@/lib/accounting-engine';
+import type { AttemptEvidence } from '@/lib/mastery';
 
 interface PracticeLabViewProps {
   accounts: AccountDef[];
@@ -40,6 +41,12 @@ interface PracticeLabViewProps {
   requestedTopic?: PracticeTopic | null;
   /** Called once the request has been applied, so it is never applied twice. */
   onTopicConsumed?: () => void;
+  /**
+   * One graded, posted problem, reported to the Study Hub. This is the
+   * only road that leads to "Mastered": the lab is where the product sees
+   * the student write, grade and post the entry for real.
+   */
+  onAttempt?: (evidence: AttemptEvidence) => void;
 }
 
 interface EntryRow {
@@ -100,7 +107,8 @@ export function PracticeLabView({
   companyName,
   onPostJournal,
   requestedTopic,
-  onTopicConsumed
+  onTopicConsumed,
+  onAttempt
 }: PracticeLabViewProps) {
   const [problem, setProblem] = useState<PracticeProblem | null>(null);
   const [topic, setTopic] = useState<PracticeTopic>('MIXED');
@@ -217,8 +225,9 @@ export function PracticeLabView({
   }
 
   async function postEvent(eventId: string) {
-    const event = problem?.events.find(e => e.id === eventId);
-    if (!event) return;
+    const built = problem;
+    const event = built?.events.find(e => e.id === eventId);
+    if (!event || !built) return;
     const lines = numericOf(eventId);
     if (!lines.length) return;
 
@@ -230,13 +239,21 @@ export function PracticeLabView({
     setBusyEvent(eventId);
     try {
       await onPostJournal({
-        reference: `PRAC-${event.id.slice(0, 6).toUpperCase()}-${problem?.seed.toString(36).slice(-4).toUpperCase()}`,
+        reference: `PRAC-${event.id.slice(0, 6).toUpperCase()}-${built.seed.toString(36).slice(-4).toUpperCase()}`,
         date: fiscalYearEnd,
         description: event.title,
         lines
       });
       setPosted(prev => ({ ...prev, [eventId]: true }));
       if (snapshot) setSettled(prev => ({ ...prev, [eventId]: snapshot }));
+      // Evidence, only once the entry is genuinely on the ledger: a problem
+      // counts toward mastery when it was solved correctly AND posted, which
+      // is what the Study Hub badge is built from.
+      onAttempt?.({
+        topic: built.topic,
+        problemId: built.id,
+        correct: !!snapshot && isPassing(snapshot)
+      });
     } finally {
       setBusyEvent(null);
     }

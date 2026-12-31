@@ -453,7 +453,14 @@ model StudyProgress {
   userId      String
   user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   topicCode   String
-  completed   Boolean  @default(false)
+  // NOT_STARTED | READ | PRACTISED | MASTERED. The badge the Study Hub
+  // shows, and the only thing allowed to say "Mastered": it is derived
+  // from assessed work in the Journal Lab, never from a click.
+  status      String   @default("NOT_STARTED")
+  // Distinct Journal Lab problem ids solved correctly and posted — the
+  // evidence behind the badge, kept as a list so the second variant is
+  // provably a *different* question rather than the same one re-entered.
+  solvedVariants Json  @default("[]")
   updatedAt   DateTime @updatedAt
 
   @@unique([userId, topicCode])

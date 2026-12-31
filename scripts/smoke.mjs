@@ -661,6 +661,55 @@ async function main() {
   const afterReviewPost = await readCompany();
   check('posting after sign-off reopens the review', afterReviewPost.statementReview?.status, 'INVALIDATED');
 
+  // 13c. Study progress: the badge is a state machine over evidence, and
+  // this is where "Mark Studied" is prevented from becoming "Mastered".
+  const progressPost = async body => {
+    const r = await fetch(`${BASE}/api/progress`, {
+      method: 'POST',
+      headers: { ...H, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    return { status: r.status, body: await r.json().catch(() => null) };
+  };
+  const progressGet = async () =>
+    (await fetch(`${BASE}/api/progress`, { headers: H })).json();
+  const ias2Row = payload => (payload?.progress ?? []).find(p => p.topicCode === 'IAS 2');
+
+  // LEARN-01: a click with no assessment behind it records Read — never
+  // Mastered, whatever the button used to claim.
+  const readClick = await progressPost({ action: 'read', topicCode: 'IAS 2' });
+  check('marking a standard studied is accepted', readClick.status, 200);
+  check('a click without assessment is Read, not Mastered', ias2Row(readClick.body)?.status, 'READ');
+
+  // One correct problem is practice, not mastery: a single hit proves
+  // nothing about transfer.
+  const firstHit = await progressPost({ action: 'attempt', topic: 'INVENTORY', problemId: 'smoke-p1', correct: true });
+  check('one correct variant is Practised, not Mastered', ias2Row(firstHit.body)?.status, 'PRACTISED');
+
+  // A second, different variant clears the threshold.
+  const secondHit = await progressPost({ action: 'attempt', topic: 'INVENTORY', problemId: 'smoke-p2', correct: true });
+  check('two different variants are Mastered', ias2Row(secondHit.body)?.status, 'MASTERED');
+  check('the evidence lists both variants', ias2Row(secondHit.body)?.solvedVariants?.length, 2);
+
+  // Re-entering the same problem is not a second variant.
+  const repeatHit = await progressPost({ action: 'attempt', topic: 'INVENTORY', problemId: 'smoke-p2', correct: true });
+  check('re-entering one problem stays at one variant', ias2Row(repeatHit.body)?.solvedVariants?.length, 2);
+
+  // A later wrong answer sends the mastered topic back to review and takes
+  // the evidence with it, so re-mastering means doing the work again.
+  const wrongHit = await progressPost({ action: 'attempt', topic: 'INVENTORY', problemId: 'smoke-p3', correct: false });
+  check('a later wrong answer returns the topic to review', ias2Row(wrongHit.body)?.status, 'PRACTISED');
+  check('the evidence behind the lost badge is cleared', ias2Row(wrongHit.body)?.solvedVariants?.length, 0);
+
+  // A topic with no simulation earns no standard any credit — the badge
+  // for those standards stops at Read rather than inventing practice.
+  const errorsHit = await progressPost({ action: 'attempt', topic: 'ERRORS', problemId: 'smoke-e1', correct: true });
+  check('an unsimulated topic credits no standard', (errorsHit.body?.progress ?? []).length, 0);
+
+  // The rows come back from the database, not from the request that wrote them.
+  const progressReload = await progressGet();
+  check('study progress survives a reload', ias2Row(progressReload)?.status, 'PRACTISED');
+
   // 14. Reset means every operational table, not only the four that existed
   // when it was written. Purchasing, payroll, staff and the stock card came
   // later and were not being cleared — so a reset mid-exercise handed back

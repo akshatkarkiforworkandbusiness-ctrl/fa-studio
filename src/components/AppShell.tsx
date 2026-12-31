@@ -45,6 +45,14 @@ import {
   type StoredStatementReview
 } from '@/lib/statement-review';
 import {
+  fromStored,
+  markRead,
+  recordAttempt,
+  standardsForTopic,
+  type AttemptEvidence,
+  type MasteryRecord
+} from '@/lib/mastery';
+import {
   buildThreeWayMatch,
   createPurchaseOrder,
   recordReceipt,
@@ -170,7 +178,7 @@ export function AppShell() {
   const [practiceTopicReq, setPracticeTopicReq] = useState<PracticeTopic | null>(null);
   const [companies, setCompanies] = useState<CompanyWorkspace[]>(() => buildGuestWorkspaces());
   const [activeCompanyId, setActiveCompanyId] = useState<string>('guest-1');
-  const [completedTopics, setCompletedTopics] = useState<Record<string, boolean>>({});
+  const [topicProgress, setTopicProgress] = useState<Record<string, MasteryRecord>>({});
   const [toast, setToast] = useState<string | null>(null);
 
   function notify(msg: string) {
@@ -306,9 +314,12 @@ export function AppShell() {
         }
         if (progRes.ok) {
           const pData = await progRes.json();
-          const map: Record<string, boolean> = {};
-          for (const item of pData.progress || []) map[item.topicCode] = item.completed;
-          setCompletedTopics(map);
+          const map: Record<string, MasteryRecord> = {};
+          for (const item of pData.progress || []) {
+            const record = fromStored(item);
+            if (record) map[item.topicCode] = record;
+          }
+          setTopicProgress(map);
         }
       }
     } catch {
@@ -1304,14 +1315,50 @@ export function AppShell() {
     notify(`${activeCompany.name} reset to clean pre-close baseline.`);
   }
 
-  async function handleToggleTopic(code: string, completed: boolean) {
-    setCompletedTopics(prev => ({ ...prev, [code]: completed }));
+  /**
+   * "Mark Studied" records Read and nothing more than Read. It is the one
+   * move a student can make without evidence, and it deliberately cannot
+   * reach Mastered: reading a card is not recall or application (LEARN-01).
+   */
+  async function handleMarkRead(code: string) {
+    setTopicProgress(prev => ({ ...prev, [code]: markRead(prev[code] ?? null) }));
     if (user) {
-      await fetch('/api/progress', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ topicCode: code, completed })
-      });
+      try {
+        await fetch('/api/progress', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'read', topicCode: code })
+        });
+      } catch {
+        /* the badge on screen still reflects the work done here */
+      }
+    }
+  }
+
+  /**
+   * One graded, posted Journal Lab problem — the only thing that moves a
+   * topic past Read. Attribution and thresholding run through `mastery.ts`
+   * on both sides, so the badge the lab implies and the badge the hub
+   * shows are computed by the same code.
+   */
+  async function handlePracticeAttempt(evidence: AttemptEvidence) {
+    const codes = standardsForTopic(evidence.topic);
+    if (!codes.length) return;
+    setTopicProgress(prev => {
+      const next = { ...prev };
+      for (const code of codes) next[code] = recordAttempt(next[code] ?? null, evidence);
+      return next;
+    });
+    if (user) {
+      try {
+        await fetch('/api/progress', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'attempt', ...evidence })
+        });
+      } catch {
+        /* local evidence stands until the next sync */
+      }
     }
   }
 
@@ -1610,6 +1657,7 @@ export function AppShell() {
               onPostJournal={handlePostJournal}
               requestedTopic={practiceTopicReq}
               onTopicConsumed={() => setPracticeTopicReq(null)}
+              onAttempt={handlePracticeAttempt}
             />
           )}
           {activeTab === 'controls' && (
@@ -1639,8 +1687,8 @@ export function AppShell() {
           {(activeTab === 'study' || activeTab === 'exam') && (
             <StudyExamView
               mode={activeTab}
-              completedTopics={completedTopics}
-              onToggleTopic={handleToggleTopic}
+              topicProgress={topicProgress}
+              onMarkRead={handleMarkRead}
               onSubmitExam={handleSubmitExam}
               onPracticeTopic={topic => {
                 setPracticeTopicReq(topic);
