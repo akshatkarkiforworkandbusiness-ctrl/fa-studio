@@ -391,6 +391,65 @@ async function main() {
   check('nothing left to write down',
     String(again.body?.error ?? '').includes('nothing to write down'), 'true');
 
+  // F-08 / INV-04: the card runs in date order. A movement dated before
+  // entries already valued would restate them, so the API refuses it by
+  // name instead of appending it out of sequence — which is what keeps
+  // FIFO from depending on the order things happened to be typed in.
+  const backdated = await inv('record', {
+    date: '2025-07-15', type: 'RECEIPT', reference: 'GRN-LATE', quantity: 5, unitCost: 9
+  });
+  check('backdated movement refused', backdated.status, 400);
+  check('refusal states the date policy',
+    String(backdated.body?.error ?? '').includes('date order'), 'true');
+  check('refusal names the latest entry on the card',
+    String(backdated.body?.error ?? '').includes('2025-12-15'), 'true');
+  check('backdated movement never reaches the card', (await readCompany()).movements.length, 5);
+
+  // Same-day movements are allowed — the position breaks the tie, which is
+  // how goods that arrive together get onto a real stock card.
+  const sameA = await inv('record', {
+    date: '2025-09-01', type: 'RECEIPT', reference: 'GRN-TOGETHER-A', quantity: 10, unitCost: 10
+  });
+  const sameB = await inv('record', {
+    date: '2025-09-01', type: 'RECEIPT', reference: 'GRN-TOGETHER-B', quantity: 10, unitCost: 11
+  });
+  check('first same-day receipt posts', sameA.status, 201);
+  check('second same-day receipt posts', sameB.status, 201);
+  check('same-day entries take consecutive positions',
+    Number(sameA.body?.movement?.position ?? -1) + 1, Number(sameB.body?.movement?.position ?? -99));
+  check('same-day entries keep distinct journals',
+    Boolean(sameA.body?.journalRef) && sameA.body?.journalRef !== sameB.body?.journalRef, 'true');
+
+  // INV-05: two issues fired together must not both pass the same
+  // stock-on-hand test. The company lock serialises them; between them
+  // they ask for 1,600 units against 1,470 on the shelf, so exactly one
+  // posts — and neither a duplicate position nor a duplicate journal
+  // reference is left behind by the pair racing for the same slot.
+  const [raceA, raceB] = await Promise.all([
+    inv('record', { date: '2025-10-01', type: 'ISSUE', reference: 'SO-RACE-A', quantity: 800 }),
+    inv('record', { date: '2025-10-01', type: 'ISSUE', reference: 'SO-RACE-B', quantity: 800 })
+  ]);
+  check('one concurrent issue wins, the other is refused',
+    [raceA.status, raceB.status].sort((a, b) => a - b).join(','), '201,400');
+  const afterRace = await readCompany();
+  const winners = afterRace.movements.filter(
+    m => m.reference === 'SO-RACE-A' || m.reference === 'SO-RACE-B'
+  );
+  check('exactly one concurrent issue posted', winners.length, 1);
+  const held = afterRace.movements.reduce(
+    (s, m) => s + (m.type === 'RECEIPT' ? Number(m.quantity) : m.type === 'ISSUE' ? -Number(m.quantity) : 0),
+    0
+  );
+  check('the shelf never goes negative', held >= 0, 'true');
+  const stockRefs = afterRace.journals
+    .filter(j => String(j.reference).startsWith('STK-'))
+    .map(j => j.reference);
+  check('no duplicate stock journal references',
+    new Set(stockRefs).size, stockRefs.length);
+  const positions = afterRace.movements.map(m => m.position);
+  check('no duplicate positions on the card',
+    new Set(positions).size, positions.length);
+
   // 9. Supplier statement reconciliation: two independent records of one
   // month, a gap that has to be explained, and traps that only a student
   // checking both lists will rule out.

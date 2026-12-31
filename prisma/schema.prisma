@@ -287,6 +287,13 @@ model StockMovement {
   // Set when the movement's journal reaches the ledger.
   journalRef String?
   createdAt DateTime        @default(now())
+
+  // One sequence per company. The position also names the journal
+  // (STK-nnnn), so two requests that both claim the next one would leave
+  // two journals behind one stock-card line: the constraint lets the
+  // database refuse the second claim rather than trusting a read that
+  // both requests made from the same snapshot.
+  @@unique([companyId, position])
 }
 
 // A supplier's monthly statement, reconciled against our own day book.

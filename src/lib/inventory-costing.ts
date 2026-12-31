@@ -328,6 +328,39 @@ export function computeBothMethods(
   };
 }
 
+/**
+ * The card's date policy, enforced at the door: a movement may not be
+ * dated before entries already on it.
+ *
+ * The card is read in sequence and FIFO cannot be reconstructed from a
+ * set, so the order movements are recorded in IS the order they are
+ * valued in. Allowing a backdated movement would append it after the
+ * issues it should have preceded and cost them against stock that was
+ * not there yet — the journals already posted and a re-run of the card
+ * would then disagree, and the disagreement would be invisible. Refusing
+ * is the honest answer for a teaching ledger: the message names both
+ * dates and the way out (record on or after the latest, or reverse the
+ * later journals and re-enter in order), so the sequence is learned as
+ * accounting rather than as form validation.
+ *
+ * Same-day movements are allowed — the position breaks the tie, which is
+ * how a real stock card treats goods that arrive together.
+ *
+ * Returns the refusal, or null when the movement belongs on the card as
+ * dated.
+ */
+export function dateOrderRefusal(movements: StockMovement[], date: string, label: string): string | null {
+  let latest = '';
+  for (const movement of movements) if (movement.date > latest) latest = movement.date;
+  if (!latest || date >= latest) return null;
+  return (
+    `${label} is dated ${date}, but the latest movement on the stock card is dated ${latest}. ` +
+    'The card runs in date order because issues are valued chronologically (IAS 2), so entering ' +
+    `this now would restate the entries already posted after ${latest}. Record it on or after ` +
+    `${latest}, or reverse the later journals first and re-enter them in order.`
+  );
+}
+
 /** Receipt into stores: stock in, supplier owed. */
 export function buildReceiptJournal(movement: StockMovement): StockJournalLine[] {
   const value = r2(movement.quantity * (movement.unitCost ?? 0));

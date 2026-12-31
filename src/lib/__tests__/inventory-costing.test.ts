@@ -8,6 +8,7 @@ import {
   buildWriteDownJournal,
   computeBothMethods,
   computeStockCard,
+  dateOrderRefusal,
   inventoryWriteDown
 } from '../inventory-costing';
 import type { StockJournalLine, StockMovement } from '../inventory-costing';
@@ -419,4 +420,62 @@ test('the opening stock can be received against, issued and written down', () =>
   assert.equal(written.closingValue, r2(issued.closingValue - 500));
   assert.equal(written.closingQuantity, opening[0].quantity - 100);
   assert.equal(written.writeDownTotal, 500);
+});
+
+/**
+ * INV-04 — the card's date policy. The route enforces it through
+ * `dateOrderRefusal`: a movement can only ever be appended with a date on
+ * or after everything already valued, so the sequence the FIFO engine
+ * reads is chronological whatever order the student typed things in.
+ */
+test('INV-04: a movement dated before entries already on the card is refused', () => {
+  const card = [rcv('grn-a', 10, 10, '2025-03-01'), iss('so-a', 5, '2025-04-01')];
+
+  const refusal = dateOrderRefusal(card, '2025-03-15', 'Receipt GRN-LATE');
+  assert.ok(refusal, 'a backdated movement must be refused');
+  // The message teaches the policy rather than rejecting a field: it
+  // names the movement, both dates, the reason and the way out.
+  assert.ok(refusal.includes('Receipt GRN-LATE'), 'names the movement');
+  assert.ok(refusal.includes('2025-03-15'), 'names the date offered');
+  assert.ok(refusal.includes('2025-04-01'), 'names the latest entry on the card');
+  assert.ok(refusal.includes('date order'), 'states the policy');
+  assert.ok(refusal.includes('IAS 2'), 'grounds the policy in the standard');
+  assert.ok(refusal.includes('reverse'), 'offers the accounting way out');
+});
+
+test('INV-04: a movement on or after the latest date belongs on the card', () => {
+  const card = [rcv('grn-a', 10, 10, '2025-03-01'), iss('so-a', 5, '2025-04-01')];
+
+  // The latest date itself: same-day movements are how goods received
+  // together get onto a card, and the position breaks the tie.
+  assert.equal(dateOrderRefusal(card, '2025-04-01', 'Receipt GRN-SAME'), null);
+  assert.equal(dateOrderRefusal(card, '2025-04-02', 'Receipt GRN-AFTER'), null);
+  // Nothing on the card yet — any date is the first entry.
+  assert.equal(dateOrderRefusal([], '2025-01-01', 'Receipt GRN-FIRST'), null);
+});
+
+test('INV-04: FIFO answers the same whatever order the entries were typed in', () => {
+  // With the date policy holding the sequence chronological, the engine's
+  // answer cannot depend on user entry order: the issue still leaves from
+  // the older, cheaper layer, and the card reads back the same closing
+  // figures as the ledger recorded.
+  const card = [
+    rcv('grn-a', 10, 12, '2025-04-01'),
+    rcv('grn-b', 10, 10, '2025-03-01'), // the cheaper layer is the older one
+    iss('so-a', 10, '2025-05-01')
+  ];
+  // The route would never accept that ordering — which is the point — so
+  // feed the engine the order the policy guarantees: dates ascending.
+  const ordered = [...card].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  const valuation = computeStockCard(ordered, 'FIFO');
+  const issue = valuation.rows.find(r => r.movement.id === 'so-a');
+  assert.equal(issue?.value, 100, 'ten units out of the $10 layer, not the $12 one');
+  assert.equal(valuation.closingValue, 120, 'the dearer layer is what remains');
+  // And the same-date tie is the entry order, deterministic either way.
+  const tie = computeStockCard(
+    [rcv('first', 1, 10, '2025-06-01'), rcv('second', 1, 20, '2025-06-01'), iss('out', 1, '2025-06-02')],
+    'FIFO'
+  );
+  const tieIssue = tie.rows.find(r => r.movement.id === 'out');
+  assert.equal(tieIssue?.value, 10, 'same-day receipts are consumed in the order they were entered');
 });
