@@ -1678,6 +1678,7 @@ export function AppShell() {
           {activeTab === 'statements' && (
             <FinancialStatementsView
               companyName={activeCompany.name}
+              fiscalYearEnd={activeCompany.fiscalYearEnd}
               statements={statements}
               cashFlow={cashFlow}
               review={review}

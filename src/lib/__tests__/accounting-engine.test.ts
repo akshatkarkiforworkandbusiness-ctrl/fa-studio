@@ -7,6 +7,10 @@ import {
   computeCashFlowStatement,
   computeFinancialStatements,
   computeGeneralLedger,
+  defaultPresentationFor,
+  earlyAdoptionNote,
+  isEarlyAdoption,
+  longDate,
   suggestBankFeedMatches,
   validateJournalBalance,
   type AccountDef,
@@ -763,4 +767,43 @@ test('The seeded companies stay in USD and FY2025 — Nepal is context only', ()
     assert.equal(scenario.currency, 'USD', `${scenario.slug}: currency must stay USD`);
     assert.equal(scenario.fiscalYearEnd, '2025-12-31', `${scenario.slug}: fiscal year must stay FY2025`);
   }
+});
+
+/* ------------------------------------------------------------------ *
+ * F-09 — which presentation a period opens on
+ * ------------------------------------------------------------------ */
+
+test('F-09: a 2025 year opens on IAS 1 and a 2027 year on IFRS 18', () => {
+  // IFRS 18 applies to annual periods beginning on or after 1 January
+  // 2027. The default therefore follows the reporting period, not the
+  // syllabus: every scenario the product ships is FY2025 and must open
+  // on the standard that actually governs it.
+  assert.equal(defaultPresentationFor('2025-12-31'), 'ias1');
+  assert.equal(defaultPresentationFor('2026-12-31'), 'ias1', 'a 2026 period began before IFRS 18');
+  assert.equal(defaultPresentationFor('2027-01-01'), 'ifrs18', 'the date IFRS 18 applies from');
+  assert.equal(defaultPresentationFor('2027-12-31'), 'ifrs18', 'FY2027 opens on IFRS 18');
+});
+
+test('F-09: choosing IFRS 18 early carries the early-adoption disclosure', () => {
+  // The toggle still offers IFRS 18 for a 2025 year — the syllabus
+  // examines it — but the pack has to say what it is: early adoption,
+  // permitted, disclosable, illustrative.
+  assert.equal(isEarlyAdoption('2025-12-31', 'ifrs18'), true);
+  const note = earlyAdoptionNote('2025-12-31', 'ifrs18');
+  assert.ok(note, 'the disclosure must be present');
+  assert.ok(note.includes('1 January 2027'), 'names the effective date');
+  assert.ok(note.includes('early'), 'says the application is early');
+  assert.ok(note.includes('31 December 2025'), 'names the period on screen');
+  assert.ok(note.includes('discloses'), 'says what a real early adopter would disclose');
+  assert.ok(note.includes('IAS 1'), 'says what the period would normally be presented under');
+
+  // Nothing to disclose when nothing is early.
+  assert.equal(earlyAdoptionNote('2025-12-31', 'ias1'), null, 'IAS 1 needs no note');
+  assert.equal(earlyAdoptionNote('2027-12-31', 'ifrs18'), null, 'IFRS 18 in its own period needs no note');
+  assert.equal(isEarlyAdoption('2027-12-31', 'ifrs18'), false);
+});
+
+test('F-09: statement dates are spelled from the period, not hardcoded', () => {
+  assert.equal(longDate('2025-12-31'), '31 December 2025');
+  assert.equal(longDate('2027-01-01'), '1 January 2027');
 });

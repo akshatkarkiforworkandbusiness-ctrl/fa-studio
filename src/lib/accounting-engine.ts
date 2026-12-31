@@ -243,6 +243,60 @@ export function currentAssetAmount(a: { subtype: string; balance: number }): num
   return (a.subtype === 'CA_Contra' ? -a.balance : a.balance) || 0;
 }
 
+/** `2025-12-31` → `31 December 2025` — the statements' own date language. */
+export function longDate(iso: string): string {
+  const [y, m, d] = iso.split('-').map(Number);
+  const months = [
+    'January', 'February', 'March', 'April', 'May', 'June',
+    'July', 'August', 'September', 'October', 'November', 'December'
+  ];
+  return `${d} ${months[m - 1]} ${y}`;
+}
+
+/**
+ * Which presentation a set of statements opens on (F-09).
+ *
+ * IFRS 18 applies to annual reporting periods beginning on or after
+ * 1 January 2027; earlier application is permitted. So a year ended in
+ * 2025 is an IAS 1 year by default — opening it on IFRS 18 without
+ * saying so would teach that the standard already applies, and a learner
+ * would carry the wrong effective date into the exam. The toggle still
+ * offers both, because the syllabus examines IFRS 18 and seeing it early
+ * is the point of the toggle; what changes is the default and the label.
+ */
+export type PresentationMode = 'ias1' | 'ifrs18';
+
+export function defaultPresentationFor(fiscalYearEnd: string): PresentationMode {
+  // The reporting period is the calendar year ending on this date — true
+  // of every scenario the product ships — so IFRS 18 governs it once the
+  // period reaches 1 January 2027, the date the standard applies from.
+  return fiscalYearEnd >= '2027-01-01' ? 'ifrs18' : 'ias1';
+}
+
+/**
+ * True when IFRS 18 is being shown for a period it does not yet apply to
+ * — early adoption, which the standard permits and which an entity must
+ * then disclose. The statement pack labels it rather than hiding it.
+ */
+export function isEarlyAdoption(fiscalYearEnd: string, mode: PresentationMode): boolean {
+  return mode === 'ifrs18' && fiscalYearEnd < '2027-01-01';
+}
+
+/**
+ * The disclosure itself, in the pack's own words: what IFRS 18 is doing
+ * here, that early application is permitted, and what a real adopter
+ * would disclose. Null when nothing needs saying.
+ */
+export function earlyAdoptionNote(fiscalYearEnd: string, mode: PresentationMode): string | null {
+  if (!isEarlyAdoption(fiscalYearEnd, mode)) return null;
+  return (
+    `IFRS 18 applies to annual reporting periods beginning on or after 1 January 2027, so the year ended ` +
+    `${longDate(fiscalYearEnd)} would normally be presented under IAS 1. This pack applies IFRS 18 early — ` +
+    'the standard permits earlier application, and an entity that adopts early discloses that fact, the ' +
+    'periods presented and the reason. Shown here as an illustrative early-adoption presentation for exam preparation.'
+  );
+}
+
 export function computeFinancialStatements(ledger: Record<string, ComputedAccount>): FinancialStatements {
   const all = Object.values(ledger);
 

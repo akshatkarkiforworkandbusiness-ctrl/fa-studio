@@ -1,7 +1,14 @@
 'use client';
 
-import React, { useState } from 'react';
-import type { CashFlowStatement, FinancialStatements } from '@/lib/accounting-engine';
+import React, { useEffect, useState } from 'react';
+import {
+  earlyAdoptionNote,
+  defaultPresentationFor,
+  longDate,
+  type CashFlowStatement,
+  type FinancialStatements,
+  type PresentationMode
+} from '@/lib/accounting-engine';
 import {
   RATIO_OPTIONS,
   RATIO_QUESTION,
@@ -39,12 +46,14 @@ const CONFIRMATIONS: Array<{ key: keyof StatementReviewChecks; label: string }> 
 
 export function FinancialStatementsView({
   companyName,
+  fiscalYearEnd,
   statements,
   cashFlow,
   review,
   onSubmit
 }: {
   companyName: string;
+  fiscalYearEnd: string;
   statements: FinancialStatements;
   cashFlow: CashFlowStatement;
   review: ResolvedStatementReview;
@@ -53,7 +62,15 @@ export function FinancialStatementsView({
     evidence: StatementReviewEvidence
   ) => Promise<{ ok: boolean; errors?: string[] }>;
 }) {
-  const [mode, setMode] = useState<'ias1' | 'ifrs18'>('ifrs18');
+  // The default follows the reporting period, not the syllabus: a year
+  // ended in 2025 opens on IAS 1, a year the standard applies to opens on
+  // IFRS 18. A company with a different year end takes its own default;
+  // the same period keeps whatever view the student picked.
+  const [mode, setMode] = useState<PresentationMode>(defaultPresentationFor(fiscalYearEnd));
+  useEffect(() => {
+    setMode(defaultPresentationFor(fiscalYearEnd));
+  }, [fiscalYearEnd]);
+  const disclosure = earlyAdoptionNote(fiscalYearEnd, mode);
   // Seeded from whatever was last saved, so a reopened review comes back
   // with the student's own evidence rather than a blank form.
   const [checks, setChecks] = useState<StatementReviewChecks>(
@@ -78,13 +95,25 @@ export function FinancialStatementsView({
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <h2 className="text-2xl font-bold tracking-tight text-slate-900">Live Financial Statements &amp; Ratios</h2>
-          <p className="text-sm text-slate-600 mt-1">{companyName} — Toggle between the legacy IAS 1 presentation and IFRS 18 Operating / Investing / Financing. The current FA syllabus examines IFRS 18, not IAS 1.</p>
+          <p className="text-sm text-slate-600 mt-1">{companyName} — Toggle between the IAS 1 presentation and the IFRS 18 Operating / Investing / Financing categories the syllabus examines. For a year ended before 1 January 2027, IFRS 18 is early adoption — the pack says so.</p>
         </div>
         <div className="inline-flex rounded-xl bg-slate-200/70 p-1">
-          <button type="button" onClick={() => setMode('ias1')} className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${mode === 'ias1' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'}`}>IAS 1 (legacy)</button>
+          <button type="button" onClick={() => setMode('ias1')} className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${mode === 'ias1' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'}`}>IAS 1</button>
           <button type="button" onClick={() => setMode('ifrs18')} className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${mode === 'ifrs18' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'}`}>IFRS 18 (2027)</button>
         </div>
       </div>
+
+      {disclosure && (
+        <div
+          data-testid="early-adoption-note"
+          className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-900 space-y-1"
+        >
+          <p className="font-bold uppercase tracking-[0.08em] text-[11px] text-amber-700">
+            IFRS 18 early-adoption presentation (illustrative)
+          </p>
+          <p>{disclosure}</p>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* P&L */}
@@ -92,9 +121,11 @@ export function FinancialStatementsView({
           <div className="flex items-center justify-between pb-3 border-b border-slate-200">
             <div>
               <h3 className="text-sm font-bold text-slate-900">Statement of Profit or Loss</h3>
-              <p className="text-[11px] text-slate-500">Year ended 31 December 2025</p>
+              <p className="text-[11px] text-slate-500">Year ended {longDate(fiscalYearEnd)}</p>
             </div>
-            <span className="px-2.5 py-0.5 rounded-full bg-brand-50 text-brand-800 font-bold">{mode === 'ifrs18' ? 'IFRS 18' : 'IAS 1'}</span>
+            <span className="px-2.5 py-0.5 rounded-full bg-brand-50 text-brand-800 font-bold">
+              {mode === 'ifrs18' ? (disclosure ? 'IFRS 18 · early adoption' : 'IFRS 18') : 'IAS 1'}
+            </span>
           </div>
 
           {mode === 'ifrs18' && <div className="text-[11px] font-bold uppercase text-brand-700 pt-1">Operating Category</div>}
@@ -144,7 +175,7 @@ export function FinancialStatementsView({
           <div className="flex items-center justify-between pb-3 border-b border-slate-200">
             <div>
               <h3 className="text-sm font-bold text-slate-900">Statement of Financial Position</h3>
-              <p className="text-[11px] text-slate-500">As at 31 December 2025</p>
+              <p className="text-[11px] text-slate-500">As at {longDate(fiscalYearEnd)}</p>
             </div>
             <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold">Balanced</span>
           </div>
