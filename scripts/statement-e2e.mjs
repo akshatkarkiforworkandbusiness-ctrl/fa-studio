@@ -63,7 +63,8 @@ async function launchChrome() {
     ],
     { stdio: 'ignore', detached: false }
   );
-  for (let i = 0; i < 60; i++) {
+  // A loaded runner can take a while to bring Chrome up; 15s was tight.
+  for (let i = 0; i < 240; i++) {
     try {
       const res = await fetch(`http://127.0.0.1:${PORT}/json/version`);
       if (res.ok) return { child, profile };
@@ -73,6 +74,13 @@ async function launchChrome() {
     await sleep(250);
   }
   child.kill();
+  // Take the child down before throwing: its handle keeps the event
+  // loop alive, so the harness would hang instead of failing the step.
+  try {
+    child.kill('SIGKILL');
+  } catch {
+    /* already gone */
+  }
   throw new Error('Chrome DevTools endpoint never came up.');
 }
 
@@ -282,5 +290,10 @@ async function main() {
 
 main().catch(err => {
   console.error('E2E harness error:', err);
+  // The Chrome child and any open CDP socket keep the event loop alive,
+  // so setting exitCode alone leaves the harness hanging — a transient
+  // Chrome failure once burned a CI run's entire 25-minute budget. Give
+  // stderr a moment to flush, then force the exit.
   process.exitCode = 1;
+  setTimeout(() => process.exit(1), 300);
 });
