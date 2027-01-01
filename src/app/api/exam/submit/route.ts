@@ -42,11 +42,19 @@ export async function POST(req: Request) {
   const parsed = ExamSchema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: 'Invalid exam submission.' }, { status: 400 });
 
-  const limited = rateLimit(`exam:${clientIp(req)}`, SUBMIT_LIMIT, SUBMIT_WINDOW_MS);
-  if (!limited.ok) return rateLimitResponse(limited.retryAfterSec);
+  // The address quota runs first, before the session lookup it protects:
+  // a flood of submissions should cost the attacker a bucket, not the
+  // database a query. The per-student quota follows (F-17), so one
+  // account cannot farm answers across many addresses either.
+  const ipLimited = await rateLimit(`exam:ip:${clientIp(req)}`, SUBMIT_LIMIT, SUBMIT_WINDOW_MS);
+  if (!ipLimited.ok) return rateLimitResponse(ipLimited.retryAfterSec);
 
   const now = new Date();
   const user = await getCurrentUser();
+  if (user) {
+    const userLimited = await rateLimit(`exam:user:${user.id}`, SUBMIT_LIMIT, SUBMIT_WINDOW_MS);
+    if (!userLimited.ok) return rateLimitResponse(userLimited.retryAfterSec);
+  }
 
   let openAttemptId: string | null = null;
   let sectionAIds: string[];

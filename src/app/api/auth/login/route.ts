@@ -23,8 +23,12 @@ export async function POST(req: Request) {
     }
 
     const email = parsed.data.email.toLowerCase();
-    const limited = rateLimit(`login:${clientIp(req)}:${email}`, LOGIN_LIMIT, LOGIN_WINDOW_MS);
-    if (!limited.ok) return rateLimitResponse(limited.retryAfterSec);
+    // Two independent quotas (F-17): one per source address, one per
+    // account. Rotating either key alone still hits the other.
+    const ipLimited = await rateLimit(`login:ip:${clientIp(req)}`, LOGIN_LIMIT, LOGIN_WINDOW_MS);
+    if (!ipLimited.ok) return rateLimitResponse(ipLimited.retryAfterSec);
+    const emailLimited = await rateLimit(`login:email:${email}`, LOGIN_LIMIT, LOGIN_WINDOW_MS);
+    if (!emailLimited.ok) return rateLimitResponse(emailLimited.retryAfterSec);
 
     const user = await prisma.user.findUnique({ where: { email } });
     if (!user || !verifyPassword(parsed.data.password, user.passwordHash)) {

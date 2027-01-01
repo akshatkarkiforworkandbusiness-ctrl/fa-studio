@@ -573,3 +573,15 @@ model StatementReview {
   createdAt   DateTime        @default(now())
   updatedAt   DateTime        @updatedAt
 }
+
+// A fixed-window counter shared by every runtime instance (F-17).
+// Serverless instances each hold their own memory, so the quota has to
+// live where all of them can reach it: one row per key, incremented by a
+// single atomic upsert, rolled over when the window it was opened in
+// expires. No companyId — a bucket belongs to an address or an account,
+// not to a workspace, so a company reset never touches it.
+model RateLimitBucket {
+  key     String   @id
+  count   Int
+  resetAt DateTime
+}

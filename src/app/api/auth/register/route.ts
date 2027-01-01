@@ -28,10 +28,14 @@ export async function POST(req: Request) {
       );
     }
 
-    const limited = rateLimit(`register:${clientIp(req)}`, REGISTER_LIMIT, REGISTER_WINDOW_MS);
-    if (!limited.ok) return rateLimitResponse(limited.retryAfterSec);
-
     const email = parsed.data.email.toLowerCase();
+    // Two independent quotas (F-17): one per source address — five sign-ups
+    // an hour from one place — and one per address being registered, so a
+    // single mailbox cannot be hammered either.
+    const ipLimited = await rateLimit(`register:ip:${clientIp(req)}`, REGISTER_LIMIT, REGISTER_WINDOW_MS);
+    if (!ipLimited.ok) return rateLimitResponse(ipLimited.retryAfterSec);
+    const emailLimited = await rateLimit(`register:email:${email}`, REGISTER_LIMIT, REGISTER_WINDOW_MS);
+    if (!emailLimited.ok) return rateLimitResponse(emailLimited.retryAfterSec);
 
     // Provision the user and all 3 scenarios atomically. Previously this ran
     // as separate creates, so a failure part-way left an account with only
