@@ -29,6 +29,16 @@ async function main() {
   check('cookie Secure', setCookie.includes('Secure'), 'true');
   check('cookie HttpOnly', setCookie.includes('HttpOnly'), 'true');
 
+  // F-18: production-like deploys carry no shared demo account — the
+  // seed that would create one is flag-gated and CI never sets the flag,
+  // so the known credentials from the README must not sign in here.
+  const demo = await fetch(`${BASE}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: 'student@fastudio.app', password: 'fastudio2025' })
+  });
+  check('demo account absent', demo.status, 401);
+
   const H = { Cookie: cookie };
 
   const coRes = await fetch(`${BASE}/api/companies`, { headers: H });

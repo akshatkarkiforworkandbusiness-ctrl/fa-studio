@@ -56,6 +56,14 @@ async function backfillMissingAccounts(companyId: string, scenario: ScenarioSeed
 }
 
 async function main() {
+  // The demo account is opt-in (F-18): a production or CI deploy must
+  // never carry a known shared password. Nothing else is seeded, so the
+  // whole run stands down without the flag.
+  if (process.env.ENABLE_DEMO_SEED !== '1') {
+    console.log('FA Studio seed: demo account skipped — set ENABLE_DEMO_SEED=1 to create it.');
+    return;
+  }
+
   const demoEmail = 'student@fastudio.app';
   let user = await prisma.user.findUnique({ where: { email: demoEmail } });
   if (!user) {
@@ -68,7 +76,7 @@ async function main() {
     });
   }
   await provisionUserScenarios(user.id);
-  console.log('FA Studio seed completed! Demo login: student@fastudio.app / fastudio2025');
+  console.log('FA Studio seed completed. Demo login (local development only): student@fastudio.app / fastudio2025');
 }
 
 main()

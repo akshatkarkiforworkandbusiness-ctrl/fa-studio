@@ -21,8 +21,10 @@ const FOCUSABLE =
 export function AuthModal({ open, onClose, onAuthenticated }: AuthModalProps) {
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [name, setName] = useState('');
-  const [email, setEmail] = useState('student@fastudio.app');
-  const [password, setPassword] = useState('fastudio2025');
+  // The fields start empty (F-18): a shipped build must not carry a
+  // working shared password in its first paint.
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
