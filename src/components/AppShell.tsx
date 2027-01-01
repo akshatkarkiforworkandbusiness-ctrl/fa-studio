@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   LayoutDashboard, Briefcase, Landmark, FileText, HardDrive, BookOpen, BarChart3,
   GraduationCap, ClipboardCheck, LogIn, LogOut, Building2, Menu, CalendarClock,
@@ -119,7 +119,35 @@ interface CompanyWorkspace {
   payrollProfile: string;
   /** The statements sign-off as the server last resolved it (guest: held here). */
   statementReview: StoredStatementReview | null;
+  /**
+   * Dashboard counts computed on the server (F-16): the rows behind them
+   * arrive per screen now, but the badges have to be right on first paint.
+   */
+  kpis: { unmatchedBankCount: number; openInvoicesCount: number };
 }
+
+/**
+ * The subledgers that ship after the first payload (F-16): one request per
+ * screen, each returning only that screen's records.
+ */
+type LazyModule = 'invoices' | 'bankTransactions' | 'fixedAssets' | 'purchaseOrders' | 'movements';
+
+/** What each screen reads beyond the ledger core. */
+const LAZY_BY_TAB: Record<string, LazyModule[]> = {
+  'bank-feed': ['invoices'],
+  invoices: ['invoices'],
+  controls: ['invoices'],
+  purchasing: ['purchaseOrders'],
+  inventory: ['movements'],
+  assets: ['fixedAssets']
+};
+
+/**
+ * The mission badge reads the bank feed and the asset register from every
+ * screen, so those two load for the company as a whole rather than waiting
+ * for their tabs to open.
+ */
+const MISSION_MODULES: LazyModule[] = ['bankTransactions', 'fixedAssets'];
 
 function buildGuestWorkspaces(): CompanyWorkspace[] {
   return MULTI_COMPANY_SCENARIOS.map((s, idx) => ({
@@ -153,6 +181,10 @@ function buildGuestWorkspaces(): CompanyWorkspace[] {
     payrollCountry: s.payroll.country,
     payrollTaxYear: s.payroll.taxYear,
     payrollProfile: s.payroll.profile,
+    kpis: {
+      unmatchedBankCount: s.bankTransactions.filter(t => t.status === 'UNMATCHED').length,
+      openInvoicesCount: s.invoices.filter(i => i.status === 'OPEN').length
+    },
     statementReview: null
   }));
 }
@@ -311,12 +343,30 @@ export function AppShell() {
       const meData = await meRes.json();
       if (meData.user) {
         setUser(meData.user);
-        const [compRes, progRes] = await Promise.all([fetch('/api/companies'), fetch('/api/progress')]);
+        // The core payload (F-16) carries the ledger and the metadata but
+        // not the subledgers — those arrive per screen from the module
+        // endpoint. Modules already on screen are kept until their refetch
+        // lands, so a post-and-sync never blanks a view, and the
+        // loaded-set is cleared so every module the next render needs is
+        // fetched fresh — including after a reset wiped the rows.
+        const [compRes, progRes] = await Promise.all([fetch('/api/companies?view=core'), fetch('/api/progress')]);
         if (compRes.ok) {
           const cData = await compRes.json();
           if (cData.companies?.length) {
-            setCompanies(cData.companies);
+            loadedModulesRef.current.clear();
+            setCompanies((prev: CompanyWorkspace[]) => cData.companies.map((c: CompanyWorkspace) => {
+              const old = prev.find(p => p.id === c.id);
+              return {
+                ...c,
+                invoices: c.invoices ?? old?.invoices ?? [],
+                bankTransactions: c.bankTransactions ?? old?.bankTransactions ?? [],
+                fixedAssets: c.fixedAssets ?? old?.fixedAssets ?? [],
+                purchaseOrders: c.purchaseOrders ?? old?.purchaseOrders ?? [],
+                movements: c.movements ?? old?.movements ?? []
+              };
+            }));
             setActiveCompanyId(prev => (cData.companies.some((c: CompanyWorkspace) => c.id === prev) ? prev : cData.companies[0].id));
+            setDataVersion(v => v + 1);
           }
         }
         if (progRes.ok) {
@@ -372,6 +422,45 @@ export function AppShell() {
     () => resolveReview(activeCompany.statementReview, statements, cashFlow),
     [activeCompany.statementReview, statements, cashFlow]
   );
+
+  // F-16 — subledgers load per screen rather than in the first payload.
+  // The badge above reads the bank feed and the asset register, so those
+  // two are fetched for the company as a whole; everything else arrives
+  // when its tab first opens. A sync (post, reset, login) clears the
+  // loaded-set, so the refetch after a write always sees committed rows,
+  // and a response that was already in flight when the sync landed is
+  // dropped rather than applied over fresher state.
+  const loadedModulesRef = useRef<Set<string>>(new Set());
+  const [dataVersion, setDataVersion] = useState(0);
+
+  useEffect(() => {
+    if (!user || !activeCompany) return;
+    const companyId = activeCompany.id;
+    const needed = new Set<LazyModule>(MISSION_MODULES);
+    for (const m of LAZY_BY_TAB[activeTab] ?? []) needed.add(m);
+
+    let cancelled = false;
+    Promise.all(
+      [...needed].map(async name => {
+        const key = `${companyId}:${name}`;
+        if (loadedModulesRef.current.has(key)) return;
+        try {
+          const res = await fetch(`/api/companies/${companyId}/modules?name=${name}`);
+          if (!res.ok) return;
+          const data = await res.json();
+          if (cancelled) return;
+          loadedModulesRef.current.add(key);
+          setCompanies(prev => prev.map(c => (c.id === companyId ? { ...c, [name]: data.items } : c)));
+        } catch {
+          /* transient: the next sync or tab change retries it */
+        }
+      })
+    );
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user, activeCompany, activeTab, dataVersion]);
 
   const activeMission = INTERNSHIP_MISSIONS[activeCompany.slug] || INTERNSHIP_MISSIONS['meridian-retail'];
   // Which specialisation the student is working through. Held here rather than
@@ -1563,8 +1652,8 @@ export function AppShell() {
               industry={activeCompany.industry}
               description={activeCompany.description}
               statements={statements}
-              unmatchedBankCount={activeCompany.bankTransactions.filter(t => t.status === 'UNMATCHED').length}
-              openInvoicesCount={activeCompany.invoices.filter(i => i.status === 'OPEN').length}
+              unmatchedBankCount={activeCompany.kpis.unmatchedBankCount}
+              openInvoicesCount={activeCompany.kpis.openInvoicesCount}
               onNavigate={navigateTab}
             />
           )}

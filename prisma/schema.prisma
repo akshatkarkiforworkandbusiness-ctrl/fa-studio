@@ -113,6 +113,11 @@ model JournalEntry {
   idempotencyKey String?
   lines       JournalLine[]
   @@unique([companyId, idempotencyKey])
+  // F-16: the paginated journal history pages by createdAt within a
+  // company, and period views filter by date — both without scanning
+  // every other company's entries.
+  @@index([companyId, createdAt])
+  @@index([companyId, date])
 }
 
 model JournalLine {
@@ -122,6 +127,10 @@ model JournalLine {
   accountCode    String
   debit          Decimal        @default(0)
   credit         Decimal        @default(0)
+  // Lines are only ever read through their entry (include: { lines }), so
+  // the foreign key is the access path — unindexed it makes every journal
+  // fetch scan the whole line table (F-16).
+  @@index([journalEntryId])
 }
 
 model InvoiceOrBill {
@@ -146,6 +155,8 @@ model InvoiceOrBill {
   accountCode   String          // Revenue or Expense/Inventory account code
   status        String          @default("OPEN") // OPEN | PAID
   createdAt     DateTime        @default(now())
+  // The document screen pages newest-first per company (F-16).
+  @@index([companyId, createdAt])
 }
 
 // The purchasing side of the document cycle: raise the order, record what
@@ -174,6 +185,8 @@ model PurchaseOrder {
   status        String            @default("ORDERED") // ORDERED | RECEIVED | POSTED
   lines         PurchaseOrderLine[]
   createdAt     DateTime          @default(now())
+  // The purchasing screen pages newest-first per company (F-16).
+  @@index([companyId, createdAt])
 }
 
 model PurchaseOrderLine {
@@ -423,6 +436,8 @@ model BankTransaction {
   matchedDocId   String?
   matchedAccount String?
   createdAt      DateTime        @default(now())
+  // The bank feed is read newest-first per company (F-16).
+  @@index([companyId, date])
 }
 
 model FixedAsset {

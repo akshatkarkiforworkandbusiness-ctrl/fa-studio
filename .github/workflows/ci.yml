@@ -110,6 +110,12 @@ jobs:
       - name: Audit-trail test (reversal-test.mjs)
         run: node scripts/reversal-test.mjs
 
+      # Scale (F-16): at tens of thousands of journal lines the initial
+      # payload stays the ledger core, one module request returns only that
+      # screen's records, and cursor pagination walks a page without overlap.
+      - name: Scale & pagination test (scale-e2e.mjs)
+        run: node scripts/scale-e2e.mjs
+
       # Exam Journal Lab: solve an entry, post it, and confirm the financial
       # statements move on the same render — the posting-is-instant guarantee.
       - name: Exam Journal Lab browser test (practice-lab-e2e.mjs)
