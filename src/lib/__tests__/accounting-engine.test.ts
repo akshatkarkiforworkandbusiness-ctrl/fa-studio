@@ -807,3 +807,162 @@ test('F-09: statement dates are spelled from the period, not hardcoded', () => {
   assert.equal(longDate('2025-12-31'), '31 December 2025');
   assert.equal(longDate('2027-01-01'), '1 January 2027');
 });
+
+/* ------------------------------------------------------------------ *
+ * F-10 — the indirect-method walk names its disposal adjustment
+ * ------------------------------------------------------------------ */
+
+/** The smallest chart a disposal can happen on: no openings, nothing to explain. */
+function disposalChart(): AccountDef[] {
+  return [
+    { code: '1200', name: 'Cash at Bank', category: 'Asset', subtype: 'CA', normalSide: 'Dr', openingDr: 0, openingCr: 0 },
+    { code: '1100', name: 'Plant', category: 'Asset', subtype: 'NCA', normalSide: 'Dr', openingDr: 0, openingCr: 0 },
+    { code: '1110', name: 'Accum. Depreciation', category: 'Asset', subtype: 'NCA_Contra', normalSide: 'Cr', openingDr: 0, openingCr: 0 },
+    { code: '4900', name: 'Gain/(Loss) on Disposal of Assets', category: 'Income', subtype: 'OTHER', normalSide: 'Cr', openingDr: 0, openingCr: 0 },
+    { code: '4100', name: 'Revenue', category: 'Income', subtype: 'OP_INC', normalSide: 'Cr', openingDr: 0, openingCr: 0 }
+  ];
+}
+
+/** Cost 10,000, accumulated depreciation 8,000, proceeds 3,200 → gain 1,200. */
+const gainDisposal: JournalEntryRecord = {
+  id: 'disp-gain',
+  reference: 'DISP-VAN',
+  date: '2025-06-30',
+  description: 'Disposal of van',
+  sourceType: 'DISPOSAL',
+  lines: [
+    { accountCode: '1200', debit: 3200, credit: 0 },
+    { accountCode: '1110', debit: 8000, credit: 0 },
+    { accountCode: '1100', debit: 0, credit: 10000 },
+    { accountCode: '4900', debit: 0, credit: 1200 }
+  ]
+};
+
+test('F-10: a disposal gain is deducted from the operating walk; its proceeds are investing', () => {
+  const chart = disposalChart();
+  const ledger = computeGeneralLedger(chart, [gainDisposal]);
+  const cf = computeCashFlowStatement(ledger, [gainDisposal], computeFinancialStatements(ledger));
+
+  const operating = cf.sections.find(s => s.id === 'OPERATING')!;
+  const investing = cf.sections.find(s => s.id === 'INVESTING')!;
+
+  // The gain sits in operating profit through other income while the cash
+  // lands in investing — the walk must take it back out BY NAME, the way
+  // IAS 7.20(b) requires, rather than leaving it for the residual.
+  const gainLine = operating.lines.find(l => l.label === 'Gain on disposal of non-current assets');
+  assert.ok(gainLine, 'the gain must appear by name on the reconciliation');
+  assert.equal(gainLine.amount, -1200, 'deducted from operating profit');
+
+  assert.equal(
+    investing.lines.find(l => l.label === 'Proceeds from disposal of non-current assets')?.amount,
+    3200,
+    'the proceeds are investing cash'
+  );
+
+  assert.equal(operating.subtotal, 0, 'a disposal moves no operating cash');
+  assert.equal(cf.residual, 0, 'the gain must not reappear as an unexplained residual');
+  assert.equal(
+    operating.lines.some(l => l.flagged),
+    false,
+    'nothing left to flag'
+  );
+});
+
+test('F-10: a loss on disposal is added back instead of being buried in the residual', () => {
+  const lossDisposal: JournalEntryRecord = {
+    id: 'disp-loss',
+    reference: 'DISP-SCRAP',
+    date: '2025-06-30',
+    description: 'Scrap below carrying amount',
+    sourceType: 'DISPOSAL',
+    lines: [
+      { accountCode: '1200', debit: 400, credit: 0 },
+      { accountCode: '1110', debit: 9000, credit: 0 },
+      { accountCode: '4900', debit: 600, credit: 0 },
+      { accountCode: '1100', debit: 0, credit: 10000 }
+    ]
+  };
+
+  const chart = disposalChart();
+  const ledger = computeGeneralLedger(chart, [lossDisposal]);
+  const cf = computeCashFlowStatement(ledger, [lossDisposal], computeFinancialStatements(ledger));
+
+  const operating = cf.sections.find(s => s.id === 'OPERATING')!;
+  const lossLine = operating.lines.find(l => l.label === 'Loss on disposal of non-current assets');
+  assert.ok(lossLine, 'the loss must appear by name');
+  assert.equal(lossLine.amount, 600, 'added back (IAS 7.20(c))');
+  assert.equal(cf.residual, 0, 'the walk explains the section');
+});
+
+test('F-10: cash-flow categories follow the transaction, not whichever subtype a mixed journal touches', () => {
+  // Both journals below touch the same two accounts — cash and the
+  // disposal result. What decides the category is what else the entry is
+  // about: the asset disposal is investing even though it credits the
+  // income-result account, while the plain receipt of that account's
+  // credit is operating cash and stays inside operating profit.
+  const scrapReceipt: JournalEntryRecord = {
+    id: 'scrap-receipt',
+    reference: 'SCRAP-1',
+    date: '2025-06-30',
+    description: 'Cash settled straight to the result account',
+    sourceType: 'MANUAL',
+    lines: [
+      { accountCode: '1200', debit: 500, credit: 0 },
+      { accountCode: '4900', debit: 0, credit: 500 }
+    ]
+  };
+
+  const chart = disposalChart();
+  const journals = [scrapReceipt, gainDisposal];
+  const ledger = computeGeneralLedger(chart, journals);
+  const cf = computeCashFlowStatement(ledger, journals, computeFinancialStatements(ledger));
+
+  const operating = cf.sections.find(s => s.id === 'OPERATING')!;
+  const investing = cf.sections.find(s => s.id === 'INVESTING')!;
+
+  assert.equal(operating.subtotal, 500, 'only the receipt is operating cash');
+  assert.equal(
+    investing.lines.find(l => l.label === 'Proceeds from disposal of non-current assets')?.amount,
+    3200,
+    'the asset disposal is investing'
+  );
+
+  // Only the disposal's 1,200 is taken back out of operating profit; the
+  // 500 that arrived as operating cash stays, because it did.
+  const gainLine = operating.lines.find(l => l.label === 'Gain on disposal of non-current assets');
+  assert.ok(gainLine);
+  assert.equal(gainLine.amount, -1200, 'the operating half of the account is not a disposal gain');
+  assert.equal(cf.residual, 0, 'the schedule explains the section either way');
+});
+
+test('F-10: a remainder the walk cannot explain is flagged, not passed off as a normal line', () => {
+  // One journal, three sides: cash, an asset and income. The asset side
+  // puts the whole 100 in investing, so the 40 of income has no operating
+  // cash behind it — the schedule cannot explain that, and must say so.
+  const mixed: JournalEntryRecord = {
+    id: 'mixed-1',
+    reference: 'MIX-1',
+    date: '2025-06-30',
+    description: 'Cash for an asset with an income element',
+    sourceType: 'MANUAL',
+    lines: [
+      { accountCode: '1200', debit: 100, credit: 0 },
+      { accountCode: '1100', debit: 0, credit: 60 },
+      { accountCode: '4100', debit: 0, credit: 40 }
+    ]
+  };
+
+  const chart = disposalChart();
+  const ledger = computeGeneralLedger(chart, [mixed]);
+  const cf = computeCashFlowStatement(ledger, [mixed], computeFinancialStatements(ledger));
+
+  const operating = cf.sections.find(s => s.id === 'OPERATING')!;
+  const investing = cf.sections.find(s => s.id === 'INVESTING')!;
+
+  assert.equal(investing.subtotal, 100, 'the asset side decides the category');
+  assert.equal(operating.subtotal, 0, 'no operating cash moved');
+  assert.equal(cf.residual, -40, 'the income half has nothing to reconcile against');
+  const flag = operating.lines.find(l => l.flagged);
+  assert.ok(flag, 'the remainder must be flagged for investigation');
+  assert.equal(flag.amount, -40);
+});

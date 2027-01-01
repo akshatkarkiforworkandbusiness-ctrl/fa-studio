@@ -514,6 +514,13 @@ export interface CashFlowLine {
   amount: number;
   /** Renders the line as a sub-total rather than a movement. */
   emphasis?: 'subtotal' | 'total';
+  /**
+   * Marks the line as an exception to investigate rather than a normal
+   * part of the schedule — the operating section's unexplained remainder.
+   * Orthogonal to `emphasis`: it is a movement, just one that should not
+   * have been needed.
+   */
+  flagged?: boolean;
 }
 
 export interface CashFlowSection {
@@ -536,6 +543,13 @@ export interface CashFlowStatement {
    * check rather than an assumption.
    */
   isReconciled: boolean;
+  /**
+   * The operating section's unexplained remainder: cash the reconciliation
+   * schedule above could not account for. Zero when the walk explains the
+   * section. Not a balancing figure to trust — anything else is an
+   * exception to investigate, and the line renders flagged.
+   */
+  residual: number;
 }
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -632,9 +646,17 @@ export function computeCashFlowStatement(
   const investing = new Map<string, number>();
   const financing = new Map<string, number>();
 
+  // The share of the disposal result that never arrived as operating cash,
+  // accumulated across journals. The walk deducts/adds it back by name
+  // (IAS 7.20(b)–(c)) instead of letting the residual absorb it silently.
+  let disposalResult = 0;
+
   for (const j of journals) {
     let cashDelta = 0;
     const contra = new Set<string>();
+    // This journal's own movement on the disposal account: credit less
+    // debit, so positive is a gain and negative a loss.
+    let gainOnDisposal = 0;
 
     for (const line of j.lines) {
       const account = ledger[line.accountCode];
@@ -645,13 +667,28 @@ export function computeCashFlowStatement(
       const cr = Number(line.credit || 0);
       if (isCashAccount(account)) cashDelta = r2(cashDelta + dr - cr);
       else contra.add(account.subtype);
+      if (line.accountCode === ACCT.DISPOSAL_GAIN_LOSS) {
+        gainOnDisposal = r2(gainOnDisposal + cr - dr);
+      }
     }
 
     // No net movement of cash: an accrual, a depreciation charge, or a
     // transfer between two cash accounts.
-    if (Math.abs(cashDelta) < 0.005) continue;
+    const hasCash = Math.abs(cashDelta) >= 0.005;
+    const category = hasCash ? classifyCashJournal(contra) : 'OPERATING';
 
-    const category = classifyCashJournal(contra);
+    // A gain/(loss) on the disposal account that did NOT arrive through an
+    // operating cash journal is not operating profit's cash: a disposal's
+    // proceeds are investing, and a revaluation or scrapping entry has no
+    // cash at all. It still sits in operating profit through other income,
+    // so the walk takes it back out below. The share that DID come in with
+    // operating cash is real operating cash and stays where it is.
+    if (gainOnDisposal !== 0 && (!hasCash || category !== 'OPERATING')) {
+      disposalResult = r2(disposalResult + gainOnDisposal);
+    }
+
+    if (!hasCash) continue;
+
     if (category === 'OPERATING') {
       operatingCash = r2(operatingCash + cashDelta);
       if (contra.has('TAX')) taxesPaidCash = r2(taxesPaidCash + cashDelta);
@@ -700,6 +737,22 @@ export function computeCashFlowStatement(
     operatingLines.push({ label: 'Depreciation and amortisation', amount: depreciation });
   }
 
+  // IAS 7.20(b)–(c): gains on disposal are deducted from profit and losses
+  // added back. This is the share of the disposal account that never came
+  // in as operating cash (collected above), named on the schedule so a
+  // student sees the required adjustment instead of a balancing figure
+  // quietly carrying it.
+  const disposalAdjustment = r2(-disposalResult);
+  if (Math.abs(disposalAdjustment) >= 0.005) {
+    operatingLines.push({
+      label:
+        disposalResult > 0
+          ? 'Gain on disposal of non-current assets'
+          : 'Loss on disposal of non-current assets',
+      amount: disposalAdjustment
+    });
+  }
+
   const wcMovements: Array<[string, number]> = [
     ['(Increase)/decrease in trade receivables', r2(-assetMovementOf(receivables))],
     ['(Increase)/decrease in inventory', r2(-assetMovementOf(inventory))],
@@ -711,7 +764,7 @@ export function computeCashFlowStatement(
     if (Math.abs(amount) >= 0.005) operatingLines.push({ label, amount });
   }
 
-  const cashGenerated = r2(statements.operatingProfit + depreciation + workingCapital);
+  const cashGenerated = r2(statements.operatingProfit + depreciation + disposalAdjustment + workingCapital);
   operatingLines.push({ label: 'Cash generated from operations', amount: cashGenerated, emphasis: 'subtotal' });
 
   if (Math.abs(taxesPaid) >= 0.005) {
@@ -720,11 +773,13 @@ export function computeCashFlowStatement(
 
   // Anything the indirect-method walk above cannot explain — a cash payment
   // for something that never passed through operating profit or a working
-  // capital account — is surfaced here so the section still adds up instead
-  // of the subtotal quietly disagreeing with the movements.
+  // capital account — is surfaced here so the section still adds up. Flagged,
+  // not normalised: the schedule should explain the section, and a remainder
+  // means an adjustment is missing. A plausible label is how a classification
+  // error survives review.
   const residual = r2(operatingCash - r2(cashGenerated + taxesPaid));
   if (Math.abs(residual) >= 0.005) {
-    operatingLines.push({ label: 'Other operating cash flows', amount: residual });
+    operatingLines.push({ label: 'Other operating cash flows', amount: residual, flagged: true });
   }
 
   const sections: CashFlowSection[] = [
@@ -758,6 +813,7 @@ export function computeCashFlowStatement(
     openingCash,
     closingCash,
     netChange,
+    residual,
     isReconciled: Math.abs(subtotalSum - netChange) < 0.01
   };
 }

@@ -237,9 +237,11 @@ export function FinancialStatementsView({
                 <div
                   key={line.label}
                   className={
-                    line.emphasis
-                      ? 'flex justify-between font-bold text-slate-900 pt-1 mt-1 border-t border-slate-200'
-                      : 'flex justify-between pl-4 text-slate-600'
+                    line.flagged
+                      ? 'flex justify-between font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1'
+                      : line.emphasis
+                        ? 'flex justify-between font-bold text-slate-900 pt-1 mt-1 border-t border-slate-200'
+                        : 'flex justify-between pl-4 text-slate-600'
                   }
                 >
                   <span>{line.label}</span>
