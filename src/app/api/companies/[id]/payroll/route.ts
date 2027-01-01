@@ -226,6 +226,13 @@ async function postRun(
     periodEnd: data.periodEnd,
     payDate: data.payDate,
     periodsPerYear: data.periodsPerYear,
+    // The ruleset this company is configured for (F-13): a company outside
+    // the versioned tables is refused here, before anything is written.
+    jurisdiction: {
+      country: company.payrollCountry,
+      taxYear: company.payrollTaxYear,
+      profile: company.payrollProfile
+    },
     ytd
   });
 

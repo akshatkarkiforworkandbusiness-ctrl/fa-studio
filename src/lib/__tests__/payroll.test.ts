@@ -9,9 +9,16 @@ import {
   buildPayrollRemittance,
   computePayroll,
   federalIncomeTax,
-  payrollStatus
+  payrollStatus,
+  registerPayrollRuleset,
+  resolvePayrollRules
 } from '../payroll';
-import type { PayrollEmployee, PayrollJournalLine } from '../payroll';
+import type {
+  PayrollEmployee,
+  PayrollJurisdiction,
+  PayrollJournalLine,
+  PayrollRuleset
+} from '../payroll';
 import { ACCT } from '../account-codes';
 import { MULTI_COMPANY_SCENARIOS } from '../scenarios';
 import { r2 } from '../period-end';
@@ -25,9 +32,17 @@ function emp(
   return { id, name: id, role: 'Accountant', annualSalary, pensionPct, employerPensionPct };
 }
 
-function run(employees: PayrollEmployee[], ytd: Record<string, number> = {}, periodsPerYear = 12) {
+const US_JURISDICTION: PayrollJurisdiction = { country: 'US', taxYear: 2025, profile: 'single' };
+
+function run(
+  employees: PayrollEmployee[],
+  ytd: Record<string, number> = {},
+  periodsPerYear = 12,
+  jurisdiction: PayrollJurisdiction = US_JURISDICTION
+) {
   return computePayroll({
     employees,
+    jurisdiction,
     periodStart: '2025-12-01',
     periodEnd: '2025-12-31',
     payDate: '2025-12-31',
@@ -173,12 +188,15 @@ test('federal income tax matches the published 2025 rate schedule', () => {
     [626_350, 188_769.75]
   ];
   for (const [taxable, expected] of cases) {
-    assert.equal(federalIncomeTax(taxable), expected, `taxable ${taxable}`);
+    assert.equal(federalIncomeTax(taxable, PAYROLL_RULES), expected, `taxable ${taxable}`);
   }
   // Bands are progressive: only the slice above the band edge is taxed at
   // the next rate, so $1 more than the top of a band costs only the extra
   // rate rather than re-taxing the whole figure.
-  assert.equal(r2(federalIncomeTax(11_926) - federalIncomeTax(11_925)), 0.12);
+  assert.equal(
+    r2(federalIncomeTax(11_926, PAYROLL_RULES) - federalIncomeTax(11_925, PAYROLL_RULES)),
+    0.12
+  );
 });
 
 test('pay below the standard deduction is not taxed', () => {
@@ -277,4 +295,76 @@ test('year-to-date wages carry forward between periods', () => {
   const later = run([emp('a', salary)], { a: PAYROLL_RULES.socialSecurityWageBase }).lines[0];
   assert.equal(later.socialSecurity, 0, 'the cap carries forward, it is not per period');
   assert.ok(later.medicare > 0, 'Medicare has no cap to carry forward');
+});
+
+// --- jurisdiction configuration (F-13) -----------------------------------
+//
+// Payroll is not jurisdiction-neutral: the tables are US 2025 because the
+// scenario says so, and anything the tables do not cover is refused rather
+// than computed with rates that happen to be loaded.
+
+const ZZ_2030: PayrollRuleset = {
+  jurisdiction: { country: 'ZZ', taxYear: 2030, profile: 'single' },
+  label: 'ZZ 2030 fixture',
+  effectiveFrom: '2030-01-01',
+  effectiveTo: '2030-12-31',
+  socialSecurityRate: 0.1,
+  socialSecurityWageBase: 50_000,
+  medicareRate: 0.02,
+  additionalMedicareRate: 0.01,
+  additionalMedicareThreshold: 100_000,
+  standardDeduction: 10_000,
+  federalBrackets: [{ upTo: Number.POSITIVE_INFINITY, rate: 0.2 }]
+};
+registerPayrollRuleset(ZZ_2030);
+
+test('payroll refuses a jurisdiction it has no rules table for', () => {
+  const outside: PayrollJurisdiction[] = [
+    { country: 'NP', taxYear: 2025, profile: 'single' },
+    { country: 'US', taxYear: 2024, profile: 'single' },
+    { country: 'US', taxYear: 2025, profile: 'married' }
+  ];
+  for (const jurisdiction of outside) {
+    assert.throws(
+      () => run([emp('a', 60_000)], {}, 12, jurisdiction),
+      (err: Error) =>
+        err.message.includes(
+          `No payroll ruleset for ${jurisdiction.country} ${jurisdiction.taxYear}`
+        ) && err.message.includes('US-2025-single'),
+      `${jurisdiction.country} ${jurisdiction.taxYear} (${jurisdiction.profile}) must be refused`
+    );
+  }
+});
+
+test('a second jurisdiction computes under its own rates', () => {
+  const zz = run([emp('a', 60_000)], {}, 12, ZZ_2030.jurisdiction).lines[0];
+  const us = run([emp('a', 60_000)]).lines[0];
+
+  // The same $5,000 month under two tables: 10% fixture vs 6.2% US.
+  assert.equal(zz.socialSecurity, 500);
+  assert.equal(us.socialSecurity, 310);
+  // Flat 20% on (60,000 − 10,000) = 10,000 a year, divided by 12.
+  assert.equal(zz.incomeTax, 833.33);
+  assert.notEqual(zz.netPay, us.netPay);
+  assert.equal(resolvePayrollRules(ZZ_2030.jurisdiction).label, 'ZZ 2030 fixture');
+});
+
+test('rates switch only when the tax year changes, and never leak', () => {
+  // ZZ 2030 is registered; ZZ 2031 is not. The year is part of the key, so
+  // the 2030 table cannot be borrowed for 2031 — that is a refusal.
+  assert.throws(
+    () => run([emp('a', 60_000)], {}, 12, { country: 'ZZ', taxYear: 2031, profile: 'single' }),
+    /No payroll ruleset for ZZ 2031/
+  );
+  // The registered year still resolves and computes.
+  const ok = run([emp('a', 60_000)], {}, 12, ZZ_2030.jurisdiction);
+  assert.equal(ok.totals.grossPay, 5_000);
+});
+
+test('the worksheet ruleset names its jurisdiction and effective period', () => {
+  const rules = resolvePayrollRules(US_JURISDICTION);
+  assert.equal(rules.label, 'US 2025 training scenario');
+  assert.equal(rules.effectiveFrom, '2025-01-01');
+  assert.equal(rules.effectiveTo, '2025-12-31');
+  assert.deepEqual(rules.jurisdiction, US_JURISDICTION);
 });

@@ -113,6 +113,10 @@ interface CompanyWorkspace {
   movements: StockMovementRecord[];
   inventoryPolicy: CostingMethod;
   fiscalYearEnd: string;
+  /** The payroll ruleset this company runs under (scenario config, F-13). */
+  payrollCountry: string;
+  payrollTaxYear: number;
+  payrollProfile: string;
   /** The statements sign-off as the server last resolved it (guest: held here). */
   statementReview: StoredStatementReview | null;
 }
@@ -146,6 +150,9 @@ function buildGuestWorkspaces(): CompanyWorkspace[] {
     payrollRuns: [],
     inventoryPolicy: 'FIFO',
     fiscalYearEnd: s.fiscalYearEnd,
+    payrollCountry: s.payroll.country,
+    payrollTaxYear: s.payroll.taxYear,
+    payrollProfile: s.payroll.profile,
     statementReview: null
   }));
 }
@@ -332,6 +339,17 @@ export function AppShell() {
   }, []);
 
   const activeCompany = companies.find(c => c.id === activeCompanyId) || companies[0];
+  // The payroll ruleset this workspace computes under (F-13): lifted off
+  // the company once so the preview and the worksheet read the same
+  // configuration object instead of three parallel literals.
+  const payrollJurisdiction = useMemo(
+    () => ({
+      country: activeCompany.payrollCountry,
+      taxYear: activeCompany.payrollTaxYear,
+      profile: activeCompany.payrollProfile
+    }),
+    [activeCompany]
+  );
   const ledger = useMemo(() => computeGeneralLedger(activeCompany.accounts, activeCompany.journals), [activeCompany]);
   const closed = useMemo(() => isYearClosed(activeCompany.journals), [activeCompany.journals]);
 
@@ -706,6 +724,7 @@ export function AppShell() {
     const computation = computePayroll({
       employees: activeCompany.employees,
       ...input,
+      jurisdiction: payrollJurisdiction,
       ytd: yearToDate(activeCompany.payrollRuns, activeCompany.fiscalYearEnd)
     });
 
@@ -1588,6 +1607,7 @@ export function AppShell() {
               employees={activeCompany.employees}
               runs={activeCompany.payrollRuns}
               fiscalYearEnd={activeCompany.fiscalYearEnd}
+              jurisdiction={payrollJurisdiction}
               onSaveEmployee={handleSaveEmployee}
               onDeleteEmployee={handleDeleteEmployee}
               onPostRun={handlePostRun}

@@ -185,6 +185,22 @@ const SCENARIO = String.raw`
   if (!heading) { fail('payroll heading not found'); return report; }
   report.steps.push('opened payroll');
 
+  // The worksheet names the ruleset it computes under — jurisdiction and
+  // effective period, not a rate table the student has to take on trust.
+  const ruleset = await until(() => $('[data-testid="payroll-ruleset"]'));
+  if (!ruleset) {
+    fail('the worksheet does not show its ruleset');
+  } else {
+    const rulesetText = ruleset.textContent.replace(/\s+/g, ' ');
+    if (!rulesetText.includes('US 2025 training scenario')) {
+      fail('the ruleset is not labelled as the US 2025 training scenario');
+    }
+    if (!rulesetText.includes('effective 1 January 2025 to 31 December 2025')) {
+      fail('the ruleset does not show its effective period');
+    }
+  }
+  report.steps.push('ruleset labelled');
+
   const empty = await until(() => $('[data-testid="employees-empty"]'));
   if (!empty) fail('an empty register does not show its empty state');
   report.steps.push('empty register');

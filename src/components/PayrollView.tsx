@@ -3,18 +3,26 @@
 import React, { useMemo, useState } from 'react';
 import { Plus, Users, X, Wallet, Landmark } from 'lucide-react';
 import {
-  PAYROLL_RULES,
   PAYROLL_STATUS_LABELS,
   computePayroll,
   payrollStatus,
+  resolvePayrollRules,
   yearToDate
 } from '@/lib/payroll';
-import type { EmployeeRecord, PayrollComputation, PayrollRunRecord } from '@/lib/payroll';
+import type {
+  EmployeeRecord,
+  PayrollComputation,
+  PayrollJurisdiction,
+  PayrollRunRecord
+} from '@/lib/payroll';
+import { longDate } from '@/lib/accounting-engine';
 
 interface PayrollViewProps {
   employees: EmployeeRecord[];
   runs: PayrollRunRecord[];
   fiscalYearEnd: string;
+  /** The ruleset this company is configured for — shown, never assumed. */
+  jurisdiction: PayrollJurisdiction;
   onSaveEmployee: (input: {
     id?: string;
     name: string;
@@ -94,6 +102,7 @@ export function PayrollView({
   employees,
   runs,
   fiscalYearEnd,
+  jurisdiction,
   onSaveEmployee,
   onDeleteEmployee,
   onPostRun,
@@ -118,13 +127,18 @@ export function PayrollView({
     if (employees.length === 0) return null;
     return computePayroll({
       employees,
+      jurisdiction,
       periodStart: period.periodStart,
       periodEnd: period.periodEnd,
       payDate: period.payDate,
       periodsPerYear: period.periodsPerYear,
       ytd: yearToDate(runs, fiscalYearEnd)
     });
-  }, [employees, runs, period, fiscalYearEnd]);
+  }, [employees, runs, period, fiscalYearEnd, jurisdiction]);
+
+  // The rules the preview above just used — resolved the same way, so the
+  // banner describes the table that produced the numbers on screen.
+  const rules = resolvePayrollRules(jurisdiction);
 
   function startAdd() {
     setEditingId(null);
@@ -233,14 +247,18 @@ export function PayrollView({
       </div>
 
       {/* ------------------------------------------------------- rates */}
-      <div className="bg-slate-50 rounded-2xl border border-slate-200 px-4 py-3 text-[11px] text-slate-600 leading-relaxed">
-        <span className="font-bold text-slate-800">{PAYROLL_RULES.taxYear} rates · single filer</span>{' '}
-        Social Security {PAYROLL_RULES.socialSecurityRate * 100}% employee and employer, wages to{' '}
-        {money(PAYROLL_RULES.socialSecurityWageBase)} · Medicare {PAYROLL_RULES.medicareRate * 100}% each
-        side, no cap · Additional Medicare {PAYROLL_RULES.additionalMedicareRate * 100}% on the employee
-        only above {money(PAYROLL_RULES.additionalMedicareThreshold)} · standard deduction{' '}
-        {money(PAYROLL_RULES.standardDeduction)}. A pre-tax pension contribution comes off income tax
-        but not off Social Security or Medicare.
+      <div
+        className="bg-slate-50 rounded-2xl border border-slate-200 px-4 py-3 text-[11px] text-slate-600 leading-relaxed"
+        data-testid="payroll-ruleset"
+      >
+        <span className="font-bold text-slate-800">{rules.label}</span> — {rules.jurisdiction.country}{' '}
+        {rules.jurisdiction.taxYear}, {rules.jurisdiction.profile} filer · effective{' '}
+        {longDate(rules.effectiveFrom)} to {longDate(rules.effectiveTo)}. Social Security{' '}
+        {rules.socialSecurityRate * 100}% employee and employer, wages to{' '}
+        {money(rules.socialSecurityWageBase)} · Medicare {rules.medicareRate * 100}% each side, no cap ·
+        Additional Medicare {rules.additionalMedicareRate * 100}% on the employee only above{' '}
+        {money(rules.additionalMedicareThreshold)} · standard deduction {money(rules.standardDeduction)}.
+        A pre-tax pension contribution comes off income tax but not off Social Security or Medicare.
       </div>
 
       {error && (

@@ -56,6 +56,12 @@ export async function POST(req: Request) {
             industry: s.industry,
             currency: s.currency,
             fiscalYearEnd: s.fiscalYearEnd,
+            // The payroll ruleset the scenario runs under (F-13): explicit
+            // configuration on the company, not a rate table implicit in
+            // the payroll module.
+            payrollCountry: s.payroll.country,
+            payrollTaxYear: s.payroll.taxYear,
+            payrollProfile: s.payroll.profile,
             description: s.description,
             accounts: { create: s.accounts },
             invoices: { create: s.invoices },

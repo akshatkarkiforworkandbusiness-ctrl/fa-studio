@@ -41,6 +41,13 @@ model CompanyScenario {
   industry         String            // "Retail" | "SaaS" | "Manufacturing"
   currency         String            @default("USD")
   fiscalYearEnd    String            @default("2025-12-31")
+  // The payroll ruleset this company runs under — scenario configuration
+  // rather than a rate table baked into the payroll module, so a company
+  // configured outside US 2025 is refused instead of silently computed
+  // with US 2025 rates.
+  payrollCountry   String            @default("US")
+  payrollTaxYear   Int               @default(2025)
+  payrollProfile   String            @default("single")
   // IAS 2 cost formula. Locked once an issue has been posted: the formula
   // is an accounting policy, and changing it after stock has been valued
   // would mean restating every issue already in the ledger, not re-running

@@ -16,7 +16,16 @@
  * preview the student reads and the journal the ledger receives then have
  * no opportunity to disagree.
  *
- * US federal rules for tax year 2025, single filer:
+ * Which rules apply is explicit configuration, not a module default: every
+ * computation carries a PayrollJurisdiction (country, tax year, employee
+ * profile) and resolves it against versioned rule tables keyed by all
+ * three. A jurisdiction with no table is refused — payroll will not guess
+ * a rate — and no rate ever carries across tax years, because every table
+ * is keyed by its own.
+ *
+ * The one table configured is US federal rules for tax year 2025, single
+ * filer — labelled on the worksheet as the "US 2025 training scenario" it
+ * is, rather than presented as universal payroll practice:
  *
  *   Social Security  6.2% employee + 6.2% employer, wages up to $176,100
  *   Medicare         1.45% employee + 1.45% employer, no cap
@@ -50,7 +59,37 @@ import { r2 } from './period-end';
 export const PAYROLL_SOURCE = 'PAYROLL';
 
 /**
- * Tax year 2025, single filer.
+ * Which ruleset a payroll runs under — carried on the input so it is
+ * explicit at every call site, never read from a module-level default.
+ */
+export interface PayrollJurisdiction {
+  /** Tax authority, e.g. 'US'. */
+  country: string;
+  /** Effective tax year of the rule table. */
+  taxYear: number;
+  /** Employee tax profile the bracket table is written for. */
+  profile: string;
+}
+
+/** One versioned rule table: who it is for, when it applies, what it says. */
+export interface PayrollRuleset {
+  jurisdiction: PayrollJurisdiction;
+  /** Shown on every worksheet this ruleset computes. */
+  label: string;
+  /** Dates the table is effective between, inclusive (ISO). */
+  effectiveFrom: string;
+  effectiveTo: string;
+  socialSecurityRate: number;
+  socialSecurityWageBase: number;
+  medicareRate: number;
+  additionalMedicareRate: number;
+  additionalMedicareThreshold: number;
+  standardDeduction: number;
+  federalBrackets: Array<{ upTo: number; rate: number }>;
+}
+
+/**
+ * Tax year 2025, single filer — the "US 2025 training scenario".
  *
  * Brackets are the Rev. Proc. 2024-40 schedule. The standard deduction is
  * the $15,750 figure set for 2025 by the One Big Beautiful Bill Act in July
@@ -58,8 +97,11 @@ export const PAYROLL_SOURCE = 'PAYROLL';
  * originally set — the two appear side by side in published tables, and
  * picking the wrong one moves every withholding below it.
  */
-export const PAYROLL_RULES = {
-  taxYear: 2025,
+export const PAYROLL_RULES: PayrollRuleset = {
+  jurisdiction: { country: 'US', taxYear: 2025, profile: 'single' },
+  label: 'US 2025 training scenario',
+  effectiveFrom: '2025-01-01',
+  effectiveTo: '2025-12-31',
   socialSecurityRate: 0.062,
   socialSecurityWageBase: 176_100,
   medicareRate: 0.0145,
@@ -76,7 +118,47 @@ export const PAYROLL_RULES = {
     { upTo: 626_350, rate: 0.35 },
     { upTo: Number.POSITIVE_INFINITY, rate: 0.37 }
   ]
-} as const;
+};
+
+const rulesetKey = (j: PayrollJurisdiction): string =>
+  `${j.country}-${j.taxYear}-${j.profile}`;
+
+/**
+ * The versioned tables, keyed by jurisdiction, tax year and profile.
+ * Changing any part of the key names a different table — which is why a
+ * rate can never leak across a tax year: the year is part of the lookup.
+ */
+const RULESETS: Record<string, PayrollRuleset> = {
+  [rulesetKey(PAYROLL_RULES.jurisdiction)]: PAYROLL_RULES
+};
+
+/**
+ * Add a table — the seam that lets the tests run a second jurisdiction
+ * without the product claiming to support one it does not.
+ */
+export function registerPayrollRuleset(rules: PayrollRuleset): void {
+  RULESETS[rulesetKey(rules.jurisdiction)] = rules;
+}
+
+/**
+ * The table for a jurisdiction, or a refusal.
+ *
+ * Refusing rather than falling back is the point: a company configured
+ * outside the tables must fail loudly here, with the configured keys
+ * named, instead of computing plausible-but-wrong withholding.
+ */
+export function resolvePayrollRules(jurisdiction: PayrollJurisdiction): PayrollRuleset {
+  const rules = RULESETS[rulesetKey(jurisdiction)];
+  if (!rules) {
+    const configured = Object.keys(RULESETS).join(', ');
+    throw new Error(
+      `No payroll ruleset for ${jurisdiction.country} ${jurisdiction.taxYear} ` +
+        `(${jurisdiction.profile}). Configured: ${configured}. ` +
+        'Payroll will not guess a rate table.'
+    );
+  }
+  return rules;
+}
 
 export interface PayrollEmployee {
   id: string;
@@ -92,6 +174,8 @@ export interface PayrollEmployee {
 
 export interface PayrollInput {
   employees: PayrollEmployee[];
+  /** The ruleset to compute under — explicit, and refused if unconfigured. */
+  jurisdiction: PayrollJurisdiction;
   periodStart: string;
   periodEnd: string;
   payDate: string;
@@ -160,10 +244,10 @@ export interface PayrollComputation {
  * taxed at that band's rate — which is what the official rate schedules
  * mean by "plus X% of the amount over Y".
  */
-export function federalIncomeTax(annualTaxable: number): number {
+export function federalIncomeTax(annualTaxable: number, rules: PayrollRuleset): number {
   let tax = 0;
   let lower = 0;
-  for (const band of PAYROLL_RULES.federalBrackets) {
+  for (const band of rules.federalBrackets) {
     if (annualTaxable <= lower) break;
     tax += (Math.min(annualTaxable, band.upTo) - lower) * band.rate;
     lower = band.upTo;
@@ -174,10 +258,11 @@ export function federalIncomeTax(annualTaxable: number): number {
 function computeLine(
   employee: PayrollEmployee,
   periodsPerYear: number,
-  priorYtd: number
+  priorYtd: number,
+  rules: PayrollRuleset
 ): PayrollLine {
-  const { socialSecurityRate, socialSecurityWageBase, medicareRate } = PAYROLL_RULES;
-  const { additionalMedicareRate, additionalMedicareThreshold } = PAYROLL_RULES;
+  const { socialSecurityRate, socialSecurityWageBase, medicareRate } = rules;
+  const { additionalMedicareRate, additionalMedicareThreshold } = rules;
 
   const grossPay = r2(employee.annualSalary / periodsPerYear);
   const pensionEmployee = r2((grossPay * employee.pensionPct) / 100);
@@ -207,8 +292,8 @@ function computeLine(
   // tax what is left, then divide back down to one period.
   const annualGross = grossPay * periodsPerYear;
   const annualDeferral = pensionEmployee * periodsPerYear;
-  const annualTaxable = Math.max(0, annualGross - annualDeferral - PAYROLL_RULES.standardDeduction);
-  const incomeTax = r2(federalIncomeTax(annualTaxable) / periodsPerYear);
+  const annualTaxable = Math.max(0, annualGross - annualDeferral - rules.standardDeduction);
+  const incomeTax = r2(federalIncomeTax(annualTaxable, rules) / periodsPerYear);
 
   // Net pay is derived from the rounded components, never rounded from an
   // unrounded one — otherwise a payslip can be a cent out from the ledger.
@@ -290,8 +375,9 @@ export function summarise(lines: PayrollLine[]): PayrollTotals {
  * them.
  */
 export function computePayroll(input: PayrollInput): PayrollComputation {
+  const rules = resolvePayrollRules(input.jurisdiction);
   const lines = input.employees.map(emp =>
-    computeLine(emp, input.periodsPerYear, input.ytd[emp.id] ?? 0)
+    computeLine(emp, input.periodsPerYear, input.ytd[emp.id] ?? 0, rules)
   );
 
   return {

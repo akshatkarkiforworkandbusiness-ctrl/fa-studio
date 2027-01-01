@@ -1,4 +1,5 @@
 import type { AccountDef } from './accounting-engine';
+import type { PayrollJurisdiction } from './payroll';
 
 export interface ScenarioSeed {
   slug: string;
@@ -6,6 +7,12 @@ export interface ScenarioSeed {
   industry: 'Retail' | 'SaaS' | 'Manufacturing';
   currency: string;
   fiscalYearEnd: string;
+  /**
+   * The payroll ruleset this company runs under (F-13) — part of the
+   * scenario's configuration, written onto the company at registration
+   * and resolved against the versioned rule tables at every computation.
+   */
+  payroll: PayrollJurisdiction;
   description: string;
   accounts: AccountDef[];
   invoices: Array<{
@@ -102,6 +109,7 @@ export interface ScenarioSeed {
 export const MULTI_COMPANY_SCENARIOS: ScenarioSeed[] = [
   {
     slug: 'meridian-retail',
+    payroll: { country: 'US', taxYear: 2025, profile: 'single' },
     name: 'Meridian Retail Ltd',
     industry: 'Retail',
     currency: 'USD',
@@ -202,6 +210,7 @@ export const MULTI_COMPANY_SCENARIOS: ScenarioSeed[] = [
   },
   {
     slug: 'cloudpulse-saas',
+    payroll: { country: 'US', taxYear: 2025, profile: 'single' },
     name: 'CloudPulse SaaS Inc.',
     industry: 'SaaS',
     currency: 'USD',
@@ -297,6 +306,7 @@ export const MULTI_COMPANY_SCENARIOS: ScenarioSeed[] = [
   },
   {
     slug: 'atlas-manufacturing',
+    payroll: { country: 'US', taxYear: 2025, profile: 'single' },
     name: 'Atlas Precision Manufacturing Co.',
     industry: 'Manufacturing',
     currency: 'USD',
