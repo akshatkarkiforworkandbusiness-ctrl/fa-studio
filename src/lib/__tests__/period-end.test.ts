@@ -308,11 +308,11 @@ test('Posting the allowance moves the account to its target and stops when it is
 
 test('The allowance is a deduction from assets and the cash flow still reconciles', () => {
   const accounts: AccountDef[] = [
-    { code: '1200', name: 'Cash at Bank', category: 'Asset', subtype: 'CA', normalSide: 'Dr', openingDr: 1000, openingCr: 0 },
+    { code: '1200', name: 'Cash at Bank', category: 'Asset', subtype: 'CA', normalSide: 'Dr', openingDr: 1000, openingCr: 0, role: 'CASH' },
     { code: '1210', name: 'Trade Receivables', category: 'Asset', subtype: 'CA', normalSide: 'Dr', openingDr: 5000, openingCr: 0 },
     { code: '1290', name: 'Allowance for Doubtful Debts', category: 'Asset', subtype: 'CA_Contra', normalSide: 'Cr', openingDr: 0, openingCr: 0 },
     { code: '2100', name: 'Trade Payables', category: 'Liability', subtype: 'CL', normalSide: 'Cr', openingDr: 0, openingCr: 0 },
-    { code: '3000', name: 'Ordinary Share Capital', category: 'Equity', subtype: 'EQ', normalSide: 'Cr', openingDr: 0, openingCr: 6000 },
+    { code: '3000', name: 'Ordinary Share Capital', category: 'Equity', subtype: 'EQ', normalSide: 'Cr', openingDr: 0, openingCr: 6000, role: 'SHARE_CAPITAL' },
     { code: '4000', name: 'Sales', category: 'Income', subtype: 'OP_INC', normalSide: 'Cr', openingDr: 0, openingCr: 0 },
     { code: '5800', name: 'Impairment & Write-Down Expense', category: 'Expense', subtype: 'OPEX', normalSide: 'Dr', openingDr: 0, openingCr: 0 }
   ];

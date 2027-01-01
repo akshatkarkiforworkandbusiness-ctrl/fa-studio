@@ -10,6 +10,7 @@ import {
   type JournalEntryRecord
 } from './accounting-engine';
 import { resolveReview, type StoredStatementReview } from './statement-review';
+import { applyChartStructure } from './scenarios';
 
 /**
  * A failure that is the caller's fault (bad payload, unknown account),
@@ -151,20 +152,28 @@ export async function loadCompanyLedger(companyId: string): Promise<{
   records: JournalEntryRecord[];
   ledger: Record<string, ComputedAccount>;
 }> {
-  const [accounts, journals] = await Promise.all([
+  const [company, accounts, journals] = await Promise.all([
+    prisma.companyScenario.findUnique({ where: { id: companyId }, select: { slug: true } }),
     prisma.ledgerAccount.findMany({ where: { companyId } }),
     prisma.journalEntry.findMany({ where: { companyId }, include: { lines: true } })
   ]);
 
-  const accountDefs: AccountDef[] = accounts.map(a => ({
-    code: a.code,
-    name: a.name,
-    category: a.category as AccountDef['category'],
-    subtype: a.subtype,
-    normalSide: a.normalSide as AccountDef['normalSide'],
-    openingDr: toNum(a.openingDr),
-    openingCr: toNum(a.openingCr)
-  }));
+  // Chart structure — statement roles and contra relationships — comes from
+  // the scenario the company was provisioned from (F-14), overlaid on every
+  // read: rows seeded before it existed pick it up here, so there is no
+  // backfill to run and no version skew against the chart they came from.
+  const accountDefs: AccountDef[] = applyChartStructure(
+    company?.slug,
+    accounts.map(a => ({
+      code: a.code,
+      name: a.name,
+      category: a.category as AccountDef['category'],
+      subtype: a.subtype,
+      normalSide: a.normalSide as AccountDef['normalSide'],
+      openingDr: toNum(a.openingDr),
+      openingCr: toNum(a.openingCr)
+    }))
+  );
 
   const records: JournalEntryRecord[] = journals.map(j => ({
     id: j.id,

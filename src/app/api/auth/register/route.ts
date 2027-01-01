@@ -63,7 +63,20 @@ export async function POST(req: Request) {
             payrollTaxYear: s.payroll.taxYear,
             payrollProfile: s.payroll.profile,
             description: s.description,
-            accounts: { create: s.accounts },
+            // Chart structure (statement roles, contra relationships) lives
+            // on the scenario and is overlaid at read time (F-14); the row
+            // stores this company's own chart values only.
+            accounts: {
+              create: s.accounts.map(a => ({
+                code: a.code,
+                name: a.name,
+                category: a.category,
+                subtype: a.subtype,
+                normalSide: a.normalSide,
+                openingDr: a.openingDr,
+                openingCr: a.openingCr
+              }))
+            },
             invoices: { create: s.invoices },
             bankTransactions: { create: s.bankTransactions },
             fixedAssets: { create: s.fixedAssets },

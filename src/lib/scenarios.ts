@@ -106,6 +106,28 @@ export interface ScenarioSeed {
   };
 }
 
+/**
+ * Overlay the chart's structure — statement roles and contra
+ * relationships (F-14) — onto stored accounts.
+ *
+ * The scenario is the source of truth for what a chart *is*; the
+ * database stores each company's own chart values and openings. Rows
+ * seeded before these fields existed pick them up here, on every read,
+ * so there is no backfill to run and no version skew between a row and
+ * the chart it came from.
+ */
+export function applyChartStructure<T extends { code: string }>(
+  slug: string | undefined,
+  accounts: T[]
+): Array<T & Pick<AccountDef, 'role' | 'accumOf'>> {
+  const seed = MULTI_COMPANY_SCENARIOS.find(s => s.slug === slug);
+  const byCode = new Map((seed?.accounts ?? []).map(a => [a.code, a]));
+  return accounts.map(a => {
+    const def = byCode.get(a.code);
+    return { ...a, role: def?.role, accumOf: def?.accumOf };
+  });
+}
+
 export const MULTI_COMPANY_SCENARIOS: ScenarioSeed[] = [
   {
     slug: 'meridian-retail',
@@ -117,12 +139,12 @@ export const MULTI_COMPANY_SCENARIOS: ScenarioSeed[] = [
     description: 'Omnichannel consumer retail business. Practice 20% sales tax invoicing, bank feed AR/AP matching, IFRS 15 revenue recognition and IAS 16 vehicle depreciation.',
     accounts: [
       { code: '1100', name: 'Delivery Vehicles - Cost', category: 'Asset', subtype: 'NCA', normalSide: 'Dr', openingDr: 40000, openingCr: 0 },
-      { code: '1110', name: 'Accum. Depr - Vehicles', category: 'Asset', subtype: 'NCA_Contra', normalSide: 'Cr', openingDr: 0, openingCr: 8000 },
+      { code: '1110', name: 'Accum. Depr - Vehicles', category: 'Asset', subtype: 'NCA_Contra', normalSide: 'Cr', openingDr: 0, openingCr: 8000, accumOf: '1100' },
       { code: '1120', name: 'Store Fixtures & POS - Cost', category: 'Asset', subtype: 'NCA', normalSide: 'Dr', openingDr: 25000, openingCr: 0 },
-      { code: '1130', name: 'Accum. Depr - Fixtures', category: 'Asset', subtype: 'NCA_Contra', normalSide: 'Cr', openingDr: 0, openingCr: 5000 },
-      { code: '1200', name: 'Cash at Bank', category: 'Asset', subtype: 'CA', normalSide: 'Dr', openingDr: 23530, openingCr: 0 },
+      { code: '1130', name: 'Accum. Depr - Fixtures', category: 'Asset', subtype: 'NCA_Contra', normalSide: 'Cr', openingDr: 0, openingCr: 5000, accumOf: '1120' },
+      { code: '1200', name: 'Cash at Bank', category: 'Asset', subtype: 'CA', normalSide: 'Dr', openingDr: 23530, openingCr: 0, role: 'CASH' },
       { code: '1210', name: 'Trade Receivables', category: 'Asset', subtype: 'CA', normalSide: 'Dr', openingDr: 18400, openingCr: 0 },
-      { code: '1220', name: 'Inventory', category: 'Asset', subtype: 'CA', normalSide: 'Dr', openingDr: 14200, openingCr: 0 },
+      { code: '1220', name: 'Inventory', category: 'Asset', subtype: 'CA', normalSide: 'Dr', openingDr: 14200, openingCr: 0, role: 'INVENTORY_CONTROL' },
       { code: '1230', name: 'Prepayments', category: 'Asset', subtype: 'CA', normalSide: 'Dr', openingDr: 0, openingCr: 0 },
       { code: '1290', name: 'Allowance for Doubtful Debts', category: 'Asset', subtype: 'CA_Contra', normalSide: 'Cr', openingDr: 0, openingCr: 0 },
       { code: '1900', name: 'Suspense Account', category: 'Asset', subtype: 'CA', normalSide: 'Dr', openingDr: 0, openingCr: 0 },
@@ -137,8 +159,8 @@ export const MULTI_COMPANY_SCENARIOS: ScenarioSeed[] = [
       { code: '2200', name: 'Provisions (Warranty)', category: 'Liability', subtype: 'CL', normalSide: 'Cr', openingDr: 0, openingCr: 0 },
       { code: '2300', name: 'Bank Loan (6% Long-Term)', category: 'Liability', subtype: 'NCL', normalSide: 'Cr', openingDr: 0, openingCr: 30000 },
       { code: '2400', name: 'Income Tax Payable', category: 'Liability', subtype: 'CL', normalSide: 'Cr', openingDr: 0, openingCr: 0 },
-      { code: '3000', name: 'Ordinary Share Capital', category: 'Equity', subtype: 'EQ', normalSide: 'Cr', openingDr: 0, openingCr: 50000 },
-      { code: '3100', name: 'Retained Earnings b/f', category: 'Equity', subtype: 'EQ', normalSide: 'Cr', openingDr: 0, openingCr: 18230 },
+      { code: '3000', name: 'Ordinary Share Capital', category: 'Equity', subtype: 'EQ', normalSide: 'Cr', openingDr: 0, openingCr: 50000, role: 'SHARE_CAPITAL' },
+      { code: '3100', name: 'Retained Earnings b/f', category: 'Equity', subtype: 'EQ', normalSide: 'Cr', openingDr: 0, openingCr: 18230, role: 'RETAINED_EARNINGS' },
       { code: '3200', name: 'Revaluation Surplus (OCI)', category: 'Equity', subtype: 'REVAL', normalSide: 'Cr', openingDr: 0, openingCr: 0 },
       { code: '4000', name: 'Retail Sales Revenue', category: 'Income', subtype: 'OP_INC', normalSide: 'Cr', openingDr: 0, openingCr: 84500 },
       { code: '4100', name: 'Investment Income', category: 'Income', subtype: 'INV_INC', normalSide: 'Cr', openingDr: 0, openingCr: 500 },
@@ -218,12 +240,12 @@ export const MULTI_COMPANY_SCENARIOS: ScenarioSeed[] = [
     description: 'B2B subscription software company. Practice IFRS 15 deferred revenue recognition, IAS 38 software development capitalisation & amortisation, and recurring SaaS billing.',
     accounts: [
       { code: '1100', name: 'Server Hardware - Cost', category: 'Asset', subtype: 'NCA', normalSide: 'Dr', openingDr: 60000, openingCr: 0 },
-      { code: '1110', name: 'Accum. Depr - Servers', category: 'Asset', subtype: 'NCA_Contra', normalSide: 'Cr', openingDr: 0, openingCr: 15000 },
+      { code: '1110', name: 'Accum. Depr - Servers', category: 'Asset', subtype: 'NCA_Contra', normalSide: 'Cr', openingDr: 0, openingCr: 15000, accumOf: '1100' },
       { code: '1120', name: 'Capitalised Software (IAS 38) - Cost', category: 'Asset', subtype: 'NCA', normalSide: 'Dr', openingDr: 90000, openingCr: 0 },
-      { code: '1130', name: 'Accum. Amort - Software', category: 'Asset', subtype: 'NCA_Contra', normalSide: 'Cr', openingDr: 0, openingCr: 18000 },
-      { code: '1200', name: 'Cash at Bank', category: 'Asset', subtype: 'CA', normalSide: 'Dr', openingDr: 74500, openingCr: 0 },
+      { code: '1130', name: 'Accum. Amort - Software', category: 'Asset', subtype: 'NCA_Contra', normalSide: 'Cr', openingDr: 0, openingCr: 18000, accumOf: '1120' },
+      { code: '1200', name: 'Cash at Bank', category: 'Asset', subtype: 'CA', normalSide: 'Dr', openingDr: 74500, openingCr: 0, role: 'CASH' },
       { code: '1210', name: 'Trade Receivables', category: 'Asset', subtype: 'CA', normalSide: 'Dr', openingDr: 28000, openingCr: 0 },
-      { code: '1220', name: 'Inventory', category: 'Asset', subtype: 'CA', normalSide: 'Dr', openingDr: 0, openingCr: 0 },
+      { code: '1220', name: 'Inventory', category: 'Asset', subtype: 'CA', normalSide: 'Dr', openingDr: 0, openingCr: 0, role: 'INVENTORY_CONTROL' },
       { code: '1230', name: 'Prepaid Cloud Credits', category: 'Asset', subtype: 'CA', normalSide: 'Dr', openingDr: 4500, openingCr: 0 },
       { code: '1290', name: 'Allowance for Doubtful Debts', category: 'Asset', subtype: 'CA_Contra', normalSide: 'Cr', openingDr: 0, openingCr: 0 },
       { code: '1900', name: 'Suspense Account', category: 'Asset', subtype: 'CA', normalSide: 'Dr', openingDr: 0, openingCr: 0 },
@@ -238,8 +260,8 @@ export const MULTI_COMPANY_SCENARIOS: ScenarioSeed[] = [
       { code: '2130', name: 'Accruals', category: 'Liability', subtype: 'CL', normalSide: 'Cr', openingDr: 0, openingCr: 0 },
       { code: '2300', name: 'Venture Debt (5% Facility)', category: 'Liability', subtype: 'NCL', normalSide: 'Cr', openingDr: 0, openingCr: 40000 },
       { code: '2400', name: 'Income Tax Payable', category: 'Liability', subtype: 'CL', normalSide: 'Cr', openingDr: 0, openingCr: 0 },
-      { code: '3000', name: 'Ordinary Share Capital', category: 'Equity', subtype: 'EQ', normalSide: 'Cr', openingDr: 0, openingCr: 100000 },
-      { code: '3100', name: 'Retained Earnings b/f', category: 'Equity', subtype: 'EQ', normalSide: 'Cr', openingDr: 0, openingCr: 24000 },
+      { code: '3000', name: 'Ordinary Share Capital', category: 'Equity', subtype: 'EQ', normalSide: 'Cr', openingDr: 0, openingCr: 100000, role: 'SHARE_CAPITAL' },
+      { code: '3100', name: 'Retained Earnings b/f', category: 'Equity', subtype: 'EQ', normalSide: 'Cr', openingDr: 0, openingCr: 24000, role: 'RETAINED_EARNINGS' },
       { code: '3200', name: 'Revaluation Surplus (OCI)', category: 'Equity', subtype: 'REVAL', normalSide: 'Cr', openingDr: 0, openingCr: 0 },
       { code: '4000', name: 'Subscription Revenue', category: 'Income', subtype: 'OP_INC', normalSide: 'Cr', openingDr: 0, openingCr: 151500 },
       { code: '4100', name: 'Treasury Interest Income', category: 'Income', subtype: 'INV_INC', normalSide: 'Cr', openingDr: 0, openingCr: 1500 },
@@ -317,12 +339,12 @@ export const MULTI_COMPANY_SCENARIOS: ScenarioSeed[] = [
       // Opening accum. depreciation at 1 Jan 2025 is DERIVED from the purchase
       // date rather than asserted (see fixedAssets below for the working):
       //   Machinery 64,800 · Building 20,000
-      { code: '1110', name: 'Accum. Depr - Machinery', category: 'Asset', subtype: 'NCA_Contra', normalSide: 'Cr', openingDr: 0, openingCr: 64800 },
+      { code: '1110', name: 'Accum. Depr - Machinery', category: 'Asset', subtype: 'NCA_Contra', normalSide: 'Cr', openingDr: 0, openingCr: 64800, accumOf: '1100' },
       { code: '1120', name: 'Factory Building - Cost', category: 'Asset', subtype: 'NCA', normalSide: 'Dr', openingDr: 220000, openingCr: 0 },
-      { code: '1130', name: 'Accum. Depr - Building', category: 'Asset', subtype: 'NCA_Contra', normalSide: 'Cr', openingDr: 0, openingCr: 20000 },
-      { code: '1200', name: 'Cash at Bank', category: 'Asset', subtype: 'CA', normalSide: 'Dr', openingDr: 41200, openingCr: 0 },
+      { code: '1130', name: 'Accum. Depr - Building', category: 'Asset', subtype: 'NCA_Contra', normalSide: 'Cr', openingDr: 0, openingCr: 20000, accumOf: '1120' },
+      { code: '1200', name: 'Cash at Bank', category: 'Asset', subtype: 'CA', normalSide: 'Dr', openingDr: 41200, openingCr: 0, role: 'CASH' },
       { code: '1210', name: 'Trade Receivables', category: 'Asset', subtype: 'CA', normalSide: 'Dr', openingDr: 52800, openingCr: 0 },
-      { code: '1220', name: 'Inventory (Raw Materials & WIP)', category: 'Asset', subtype: 'CA', normalSide: 'Dr', openingDr: 64000, openingCr: 0 },
+      { code: '1220', name: 'Inventory (Raw Materials & WIP)', category: 'Asset', subtype: 'CA', normalSide: 'Dr', openingDr: 64000, openingCr: 0, role: 'INVENTORY_CONTROL' },
       { code: '1290', name: 'Allowance for Doubtful Debts', category: 'Asset', subtype: 'CA_Contra', normalSide: 'Cr', openingDr: 0, openingCr: 0 },
       { code: '1900', name: 'Suspense Account', category: 'Asset', subtype: 'CA', normalSide: 'Dr', openingDr: 0, openingCr: 0 },
       { code: '2100', name: 'Trade Payables', category: 'Liability', subtype: 'CL', normalSide: 'Cr', openingDr: 0, openingCr: 48000 },
@@ -336,13 +358,13 @@ export const MULTI_COMPANY_SCENARIOS: ScenarioSeed[] = [
       { code: '2200', name: 'Warranty Provisions (IAS 37)', category: 'Liability', subtype: 'CL', normalSide: 'Cr', openingDr: 0, openingCr: 12000 },
       { code: '2300', name: 'Industrial Term Loan (7%)', category: 'Liability', subtype: 'NCL', normalSide: 'Cr', openingDr: 0, openingCr: 100000 },
       { code: '2400', name: 'Income Tax Payable', category: 'Liability', subtype: 'CL', normalSide: 'Cr', openingDr: 0, openingCr: 0 },
-      { code: '3000', name: 'Ordinary Share Capital', category: 'Equity', subtype: 'EQ', normalSide: 'Cr', openingDr: 0, openingCr: 250000 },
+      { code: '3000', name: 'Ordinary Share Capital', category: 'Equity', subtype: 'EQ', normalSide: 'Cr', openingDr: 0, openingCr: 250000, role: 'SHARE_CAPITAL' },
       // The corrected opening depreciation above moves the credit side by
       // +26,800 (machinery +28,800, building -2,000). Prior-year depreciation
       // that was never recognised reduces opening equity, so it is absorbed
       // here: 71,000 - 26,800 = 44,200. Opening trial balance still totals
       // 842,000 on each side.
-      { code: '3100', name: 'Retained Earnings b/f', category: 'Equity', subtype: 'EQ', normalSide: 'Cr', openingDr: 0, openingCr: 44200 },
+      { code: '3100', name: 'Retained Earnings b/f', category: 'Equity', subtype: 'EQ', normalSide: 'Cr', openingDr: 0, openingCr: 44200, role: 'RETAINED_EARNINGS' },
       { code: '3200', name: 'Revaluation Surplus (OCI)', category: 'Equity', subtype: 'REVAL', normalSide: 'Cr', openingDr: 0, openingCr: 0 },
       { code: '4000', name: 'Industrial Sales Revenue', category: 'Income', subtype: 'OP_INC', normalSide: 'Cr', openingDr: 0, openingCr: 301000 },
       { code: '4100', name: 'Investment Income', category: 'Income', subtype: 'INV_INC', normalSide: 'Cr', openingDr: 0, openingCr: 2000 },

@@ -1,5 +1,18 @@
 import { ACCT } from './account-codes';
 
+/**
+ * What an account is to the statements, beyond its code (F-14).
+ *
+ * The engine reads these instead of inferring relationships from code
+ * arithmetic or account names, so a chart with non-sequential codes or
+ * renamed accounts computes the same figures as one that does not.
+ */
+export type AccountRole =
+  | 'SHARE_CAPITAL'
+  | 'RETAINED_EARNINGS'
+  | 'INVENTORY_CONTROL'
+  | 'CASH';
+
 export interface AccountDef {
   code: string;
   name: string;
@@ -8,6 +21,10 @@ export interface AccountDef {
   normalSide: 'Dr' | 'Cr';
   openingDr: number;
   openingCr: number;
+  /** On a contra account: the cost account it accumulates against. */
+  accumOf?: string;
+  /** The statement role this account plays, when it has one. */
+  role?: AccountRole;
 }
 
 export interface JournalLineInput {
@@ -330,11 +347,12 @@ export function computeFinancialStatements(ledger: Record<string, ComputedAccoun
   const incomeTaxExpense = all.filter(a => a.subtype === 'TAX').reduce(safeSum, 0);
   const netProfit = profitBeforeIncomeTax - incomeTaxExpense;
 
-  // Pair NCA Cost accounts (1100 -> 1110, 1120 -> 1130)
+  // The pairing is declared on the contra account (accumOf), never
+  // inferred: code + 10 paired the right accounts only while every chart
+  // happened to number them that way (F-14).
   const ncaCosts = all.filter(a => a.subtype === 'NCA');
   const nonCurrentAssets = ncaCosts.map(costAcc => {
-    const accumCode = String(Number(costAcc.code) + 10);
-    const accumAcc = ledger[accumCode];
+    const accumAcc = all.find(a => a.subtype === 'NCA_Contra' && a.accumOf === costAcc.code);
     const accumDep = accumAcc ? accumAcc.balance : 0;
     return {
       name: costAcc.name.replace(/\s*-\s*Cost$/i, ''),
@@ -351,8 +369,8 @@ export function computeFinancialStatements(ledger: Record<string, ComputedAccoun
   const totalCA = currentAssets.reduce((s, a) => s + a.amount, 0);
   const totalAssets = totalNCA + totalCA;
 
-  const shareCapital = ledger['3000']?.balance ?? 0;
-  const retainedEarningsOpen = ledger['3100']?.balance ?? 0;
+  const shareCapital = all.find(a => a.role === 'SHARE_CAPITAL')?.balance ?? 0;
+  const retainedEarningsOpen = all.find(a => a.role === 'RETAINED_EARNINGS')?.balance ?? 0;
   const retainedEarningsClose = retainedEarningsOpen + netProfit;
   // Revaluation surplus is equity accumulated in other comprehensive income,
   // not in retained earnings, so it is presented as its own component. Without
@@ -374,7 +392,7 @@ export function computeFinancialStatements(ledger: Record<string, ComputedAccoun
   const totalEquityAndLiabilities = totalEquity + totalLiabilities;
   const isBalanced = Math.abs(totalAssets - totalEquityAndLiabilities) < 0.01;
 
-  const inventory = ledger['1220']?.balance ?? 0;
+  const inventory = all.find(a => a.role === 'INVENTORY_CONTROL')?.balance ?? 0;
   const capEmployed = totalEquity + totalNCL;
 
   return {
@@ -557,13 +575,13 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
 /**
  * IAS 7.6 cash and cash equivalents.
  *
- * All three scenario charts hold exactly one current asset named for cash
- * ("Cash at Bank") and no overdraft facility, so subtype-plus-name cannot
- * pick up a financing line. Kept local so the engine does not depend on the
- * chart-of-accounts registry for a presentation concern.
+ * Recognised by role, not by name (F-14): matching /cash|bank/i against
+ * account names stopped being safe the moment a chart could name its cash
+ * account anything else — and returning no cash account empties the
+ * statement of cash flows instead of failing loudly.
  */
-function isCashAccount(a: { subtype: string; name: string }): boolean {
-  return a.subtype === 'CA' && /cash|bank/i.test(a.name);
+function isCashAccount(a: { role?: AccountRole }): boolean {
+  return a.role === 'CASH';
 }
 
 /** Opening balance restated in the account's natural direction. */

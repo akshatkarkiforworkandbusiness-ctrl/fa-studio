@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
 import { serialize } from '@/lib/serialize';
 import { resolveStatementReview } from '@/lib/company-rules';
+import { applyChartStructure } from '@/lib/scenarios';
 
 export async function GET() {
   const user = await getCurrentUser();
@@ -36,6 +37,11 @@ export async function GET() {
   const resolved = await Promise.all(
     companies.map(async c => ({
       ...c,
+      // The chart's structure — statement roles and contra relationships —
+      // is overlaid from the scenario (F-14): the browser computes the
+      // statements from these rows and must never have to infer them from
+      // code arithmetic or account names.
+      accounts: applyChartStructure(c.slug, c.accounts),
       statementReview: await resolveStatementReview(c.id, c.statementReview)
     }))
   );

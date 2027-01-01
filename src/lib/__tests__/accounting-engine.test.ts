@@ -18,7 +18,7 @@ import {
   type JournalEntryRecord,
   type OpenDocCandidate
 } from '../accounting-engine';
-import { MULTI_COMPANY_SCENARIOS, type ScenarioSeed } from '../scenarios';
+import { MULTI_COMPANY_SCENARIOS, applyChartStructure, type ScenarioSeed } from '../scenarios';
 import { JURISDICTION_NOTES } from '../curriculum';
 import { INTERNSHIP_MISSIONS } from '../internship-missions';
 import {
@@ -539,9 +539,9 @@ test('The public exam payload never leaks marking keys or solutions', () => {
 
 test('IAS 7: interest paid is Financing and interest received is Investing (IFRS 18)', () => {
   const accounts: AccountDef[] = [
-    { code: '1200', name: 'Cash at Bank', category: 'Asset', subtype: 'CA', normalSide: 'Dr', openingDr: 10000, openingCr: 0 },
+    { code: '1200', name: 'Cash at Bank', category: 'Asset', subtype: 'CA', normalSide: 'Dr', openingDr: 10000, openingCr: 0, role: 'CASH' },
     { code: '1100', name: 'Plant - Cost', category: 'Asset', subtype: 'NCA', normalSide: 'Dr', openingDr: 0, openingCr: 0 },
-    { code: '3000', name: 'Ordinary Share Capital', category: 'Equity', subtype: 'EQ', normalSide: 'Cr', openingDr: 0, openingCr: 0 },
+    { code: '3000', name: 'Ordinary Share Capital', category: 'Equity', subtype: 'EQ', normalSide: 'Cr', openingDr: 0, openingCr: 0, role: 'SHARE_CAPITAL' },
     { code: '2300', name: 'Bank Loan', category: 'Liability', subtype: 'NCL', normalSide: 'Cr', openingDr: 0, openingCr: 0 },
     { code: '4000', name: 'Sales', category: 'Income', subtype: 'OP_INC', normalSide: 'Cr', openingDr: 0, openingCr: 0 },
     { code: '4100', name: 'Investment Income', category: 'Income', subtype: 'INV_INC', normalSide: 'Cr', openingDr: 0, openingCr: 0 },
@@ -815,9 +815,9 @@ test('F-09: statement dates are spelled from the period, not hardcoded', () => {
 /** The smallest chart a disposal can happen on: no openings, nothing to explain. */
 function disposalChart(): AccountDef[] {
   return [
-    { code: '1200', name: 'Cash at Bank', category: 'Asset', subtype: 'CA', normalSide: 'Dr', openingDr: 0, openingCr: 0 },
+    { code: '1200', name: 'Cash at Bank', category: 'Asset', subtype: 'CA', normalSide: 'Dr', openingDr: 0, openingCr: 0, role: 'CASH' },
     { code: '1100', name: 'Plant', category: 'Asset', subtype: 'NCA', normalSide: 'Dr', openingDr: 0, openingCr: 0 },
-    { code: '1110', name: 'Accum. Depreciation', category: 'Asset', subtype: 'NCA_Contra', normalSide: 'Cr', openingDr: 0, openingCr: 0 },
+    { code: '1110', name: 'Accum. Depreciation', category: 'Asset', subtype: 'NCA_Contra', normalSide: 'Cr', openingDr: 0, openingCr: 0, accumOf: '1100' },
     { code: '4900', name: 'Gain/(Loss) on Disposal of Assets', category: 'Income', subtype: 'OTHER', normalSide: 'Cr', openingDr: 0, openingCr: 0 },
     { code: '4100', name: 'Revenue', category: 'Income', subtype: 'OP_INC', normalSide: 'Cr', openingDr: 0, openingCr: 0 }
   ];
@@ -965,4 +965,97 @@ test('F-10: a remainder the walk cannot explain is flagged, not passed off as a 
   const flag = operating.lines.find(l => l.flagged);
   assert.ok(flag, 'the remainder must be flagged for investigation');
   assert.equal(flag.amount, -40);
+});
+
+/* ------------------------------------------------------------------ *
+ * F-14 / COA-01 — statements read relationships, never code arithmetic
+ * ------------------------------------------------------------------ */
+
+test('COA-01: a hostile chart — non-sequential codes, renamed accounts — still computes', () => {
+  // Deliberately awkward: the cost account's accumulation is not code + 10,
+  // the cost name carries no "- Cost" suffix, equity is nowhere near
+  // 3000/3100, inventory is not 1220, and cash answers to no name
+  // containing "cash" or "bank".
+  const accounts: AccountDef[] = [
+    { code: '7400', name: 'CNC Router', category: 'Asset', subtype: 'NCA', normalSide: 'Dr', openingDr: 50000, openingCr: 0 },
+    { code: '7490', name: 'CNC Router — accumulated depreciation', category: 'Asset', subtype: 'NCA_Contra', normalSide: 'Cr', openingDr: 0, openingCr: 18000, accumOf: '7400' },
+    { code: '5000', name: 'Main Account', category: 'Asset', subtype: 'CA', normalSide: 'Dr', openingDr: 9000, openingCr: 0, role: 'CASH' },
+    { code: '6100', name: 'Stock on Hand', category: 'Asset', subtype: 'CA', normalSide: 'Dr', openingDr: 4000, openingCr: 0, role: 'INVENTORY_CONTROL' },
+    { code: '8800', name: 'Issued Shares', category: 'Equity', subtype: 'EQ', normalSide: 'Cr', openingDr: 0, openingCr: 30000, role: 'SHARE_CAPITAL' },
+    { code: '8850', name: 'Profit brought forward', category: 'Equity', subtype: 'EQ', normalSide: 'Cr', openingDr: 0, openingCr: 12000, role: 'RETAINED_EARNINGS' },
+    { code: '2100', name: 'Creditors', category: 'Liability', subtype: 'CL', normalSide: 'Cr', openingDr: 0, openingCr: 3000 },
+    { code: '4100', name: 'Fees', category: 'Income', subtype: 'OP_INC', normalSide: 'Cr', openingDr: 0, openingCr: 0 }
+  ];
+  const journals: JournalEntryRecord[] = [
+    {
+      id: 'hostile-1',
+      reference: 'RCPT-1',
+      date: '2025-12-15',
+      description: 'Fee received into the main account',
+      sourceType: 'CASH',
+      lines: [
+        { accountCode: '5000', debit: 500, credit: 0 },
+        { accountCode: '4100', debit: 0, credit: 500 }
+      ]
+    }
+  ];
+
+  const ledger = computeGeneralLedger(accounts, journals);
+  const st = computeFinancialStatements(ledger);
+  const cf = computeCashFlowStatement(ledger, journals, st);
+
+  // NBV pairs 7400 with its declared contra 7490 — never with 7410, the
+  // "+10" answer this chart does not contain.
+  assert.equal(st.nonCurrentAssets.length, 1);
+  assert.equal(st.nonCurrentAssets[0].name, 'CNC Router');
+  assert.equal(st.nonCurrentAssets[0].accumDep, 18000);
+  assert.equal(st.nonCurrentAssets[0].nbv, 32000);
+
+  // Equity and inventory come from roles, not from 3000 / 3100 / 1220.
+  assert.equal(st.shareCapital, 30000);
+  assert.equal(st.retainedEarningsOpen, 12000);
+  assert.ok(
+    Math.abs(st.ratios.quickRatio - 9500 / 3000) < 0.005,
+    `quick ratio ${st.ratios.quickRatio} should subtract role-marked inventory`
+  );
+  assert.ok(
+    Math.abs(st.ratios.currentRatio - 13500 / 3000) < 0.005,
+    `current ratio ${st.ratios.currentRatio} should include it`
+  );
+
+  // 45,500 of assets against 42,500 of equity and 3,000 of liabilities.
+  assert.ok(st.isBalanced, `assets ${st.totalAssets} vs E+L ${st.totalEquityAndLiabilities}`);
+
+  // Cash is recognised by role: "Main Account" matches no /cash|bank/i
+  // name test, so the old inference would have opened the cash flow at 0.
+  assert.equal(cf.openingCash, 9000);
+  assert.equal(cf.closingCash, 9500);
+});
+
+test('F-14: chart structure is overlaid from the scenario onto stored rows', () => {
+  // A row as it was stored before the structure existed — chart values
+  // only, which is exactly what registration writes.
+  const stored = MULTI_COMPANY_SCENARIOS[0].accounts.map(a => ({
+    code: a.code,
+    name: a.name,
+    category: a.category,
+    subtype: a.subtype,
+    normalSide: a.normalSide,
+    openingDr: a.openingDr,
+    openingCr: a.openingCr
+  }));
+
+  const overlaid = applyChartStructure('meridian-retail', stored);
+  assert.equal(overlaid.find(a => a.code === '1110')?.accumOf, '1100');
+  assert.equal(overlaid.find(a => a.code === '1200')?.role, 'CASH');
+  assert.equal(overlaid.find(a => a.code === '3100')?.role, 'RETAINED_EARNINGS');
+
+  // An unknown slug overlays nothing rather than guessing, and the
+  // overlaid chart computes the same NBV the live scenario chart does.
+  const unknown = applyChartStructure('not-a-scenario', stored);
+  assert.equal(unknown.find(a => a.code === '1110')?.accumOf, undefined);
+
+  const st = computeFinancialStatements(computeGeneralLedger(overlaid, []));
+  assert.equal(st.nonCurrentAssets[0].nbv, 32000, '40,000 cost less 8,000 accumulated');
+  assert.equal(st.shareCapital, 50000);
 });
